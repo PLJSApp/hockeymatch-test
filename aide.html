@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>[TEST] HockeyMatch : mode d'emploi</title>
+  <meta name="theme-color" content="#0B3D2E">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Page Aide (16/12/2026) : même contenu que le document « HockeyMatch Web - Fonctionnalités ».
+       À mettre à jour en même temps que l'appli et que le document. */
+    .help { max-width: 720px; margin: 0 auto; padding: 8px 18px 48px; line-height: 1.5; font-size: 15px; }
+    .help h1 { font-size: 24px; margin: 8px 0 4px; }
+    .help h2 { font-size: 20px; margin: 34px 0 8px; padding-top: 10px; border-top: 2px solid #dfe5e2; scroll-margin-top: 64px; }
+    .help h3 { font-size: 16px; margin: 22px 0 6px; scroll-margin-top: 64px; }
+    .help p, .help ul, .help ol { margin: 0 0 10px; }
+    .help ul, .help ol { padding-left: 22px; }
+    .help li { margin-bottom: 4px; }
+    .help .hint { font-size: 13px; color: var(--text-2, #5b6770); }
+    .help a { color: var(--green-dark, #0B6E4F); }
+    .help figure { margin: 12px 0 16px; }
+    .help figure img { width: 100%; height: auto; display: block; border-radius: 12px; background: #fff; }
+    .help figcaption { font-size: 12.5px; color: var(--text-2, #5b6770); margin-top: 4px; text-align: center; }
+    .help .tbl { overflow-x: auto; margin: 8px 0 14px; -webkit-overflow-scrolling: touch; }
+    .help table { border-collapse: collapse; width: 100%; font-size: 13.5px; background: #fff; border-radius: 10px; overflow: hidden; }
+    .help th, .help td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #e6ebe8; }
+    .help th { background: #eef2f0; font-weight: 700; }
+    .help tr:last-child td { border-bottom: 0; }
+    .help td.n { font-weight: 800; color: #fff; text-align: center; width: 28px; }
+    .help td.n span { display: inline-block; width: 24px; height: 24px; line-height: 24px; border-radius: 50%; background: #e22828; font-size: 12.5px; }
+    .help .toc { background: #fff; border-radius: 12px; padding: 6px 0; margin: 14px 0; }
+    .help .toc a { display: flex; justify-content: space-between; align-items: center; padding: 11px 14px; text-decoration: none; color: inherit; border-bottom: 1px solid #eef2f0; }
+    .help .toc a:last-child { border-bottom: 0; }
+    .help .toc small { display: block; color: var(--text-2, #5b6770); font-size: 12.5px; }
+    .help .toc .chev { color: #9aa5ab; font-size: 22px; }
+    .help .top { display: inline-block; font-size: 13px; margin-top: 6px; }
+    .help-bar { position: sticky; top: 0; z-index: 5; background: var(--bg, #F3F5F7); padding-top: env(safe-area-inset-top); }
+    .help-bar .inner { max-width: 720px; margin: 0 auto; padding: 0 12px; }
+  </style>
+</head>
+<body>
+  <div class="help-bar"><div class="inner topbar">
+    <div class="side"><a class="linkbtn" id="back" href="./#/compte"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg> Retour</a></div>
+    <h1 style="font-size:17px;margin:0">Mode d'emploi</h1>
+    <div class="side right"></div>
+  </div></div>
+
+  <main class="help" id="haut">
+    <h1>HockeyMatch</h1>
+    <p class="hint">Mode d'emploi, mis à jour le 18 décembre 2026</p>
+
+    <p>HockeyMatch est une appli gratuite qui tient le chrono, le score, les cartons et les penalty corners d'un match de hockey sur le téléphone de l'arbitre. Pendant ce temps, les parents suivent le match en direct sur leur propre téléphone, et la table de marque peut afficher le score en grand sur un iPad.</p>
+
+    <figure><img src="aide/apercu.jpg" alt="Le même match vu par l'arbitre, par un parent et par l'iPad de la table de marque" loading="lazy">
+      <figcaption>Le même match vu par l'arbitre, un parent et la table de marque. Captures d'un match fictif Old Club U14B-1 contre Braxgata U14B-1.</figcaption></figure>
+
+    <nav class="toc" aria-label="Sommaire">
+      <a href="#arbitre"><span>Guide de l'arbitre<small>Installer, préparer, arbitrer, partager</small></span><span class="chev">›</span></a>
+      <a href="#parents"><span>Pour les parents<small>Suivre un match en direct</small></span><span class="chev">›</span></a>
+      <a href="#ipad"><span>Le tableau iPad<small>Pour la table de marque en indoor</small></span><span class="chev">›</span></a>
+      <a href="#club"><span>Pour le club<small>À quoi sert l'appli, protection des enfants</small></span><span class="chev">›</span></a>
+      <a href="#donnees"><span>Les données<small>Ce qui est enregistré et combien de temps</small></span><span class="chev">›</span></a>
+      <a href="#limites"><span>Limites et astuces<small>Écran verrouillé, son, réseau, mises à jour</small></span><span class="chev">›</span></a>
+      <a href="#adresses"><span>Adresses et contact<small>Où trouver l'appli, à qui écrire</small></span><span class="chev">›</span></a>
+    </nav>
+
+    <!-- ===================================================== ARBITRE -->
+    <h2 id="arbitre">Guide de l'arbitre</h2>
+    <p>Un match se prépare en une minute avant le coup d'envoi, se joue avec quelques gros boutons, et se termine par un rapport. Chaque tap est enregistré tout de suite sur le téléphone : on peut fermer l'appli ou perdre le réseau sans rien perdre.</p>
+
+    <h3>Étape 1 : installer l'appli</h3>
+    <ol>
+      <li>Ouvrez <a href="https://pljsapp.github.io/hockeymatch/">pljsapp.github.io/hockeymatch</a> dans <b>Safari</b> sur iPhone (ou Chrome sur Android).</li>
+      <li>Touchez <b>Partager</b> (le carré avec une flèche), puis <b>Sur l'écran d'accueil</b>.</li>
+      <li>Lancez ensuite toujours l'appli depuis cette icône.</li>
+    </ol>
+    <p>Installée ainsi, l'appli marche hors ligne et le téléphone ne l'efface pas.</p>
+
+    <h3>Étape 2 : créer son compte</h3>
+    <p>Le compte est facultatif pour arbitrer, mais il permet de retrouver ses matchs sur un autre téléphone et de partager un match avec les parents. Sans compte, un bandeau orange sur l'écran <b>Matchs</b> rappelle que les matchs ne sont que sur ce téléphone.</p>
+    <ol>
+      <li>Touchez l'icône en haut à gauche de l'écran <b>Matchs</b>.</li>
+      <li>Tapez votre e-mail et un mot de passe de <b>8 caractères minimum</b>.</li>
+      <li>Tapez le <b>code du club</b> (à demander à <a href="mailto:hockeymatchapp@icloud.com">hockeymatchapp@icloud.com</a>), puis <b>Créer un compte</b>. Le compte est actif tout de suite.</li>
+    </ol>
+    <figure><img src="aide/compte.jpg" alt="Créer son compte avec le code du club, puis l'écran Compte" loading="lazy"></figure>
+    <p>Dans l'écran <b>Compte</b>, vous pouvez aussi changer votre mot de passe, choisir l'affichage du chrono (temps restant ou temps écoulé) et supprimer votre compte. Mot de passe oublié : écrivez à <a href="mailto:hockeymatchapp@icloud.com">hockeymatchapp@icloud.com</a>, vous recevrez un mot de passe provisoire.</p>
+
+    <h3>Étape 3 : préparer le match</h3>
+    <ol>
+      <li>Sur l'écran <b>Matchs</b>, touchez <b>+</b>.</li>
+      <li>Touchez <b>Choisir dans le calendrier hockey.be</b> : la liste montre les matchs de la semaine, et la rangée de semaines au-dessus permet de choisir n'importe quelle semaine de la saison. Les matchs se filtrent aussi par indoor ou outdoor et par catégorie.</li>
+      <li>Touchez votre match : équipes, heure, poule, lieu et logos sont repris, et le format est proposé d'après la poule. Vérifiez-le.</li>
+    </ol>
+    <figure><img src="aide/nouveau-match.jpg" alt="Nouveau match, calendrier hockey.be et match rempli" loading="lazy"></figure>
+    <ol start="4">
+      <li>Plus bas, choisissez les <b>numéros des joueurs présents</b> pour chaque équipe (12 en indoor, 16 en outdoor au maximum). Si l'équipe a déjà joué dans l'appli, sa composition est reprise : les numéros du dernier match, et pour un numéro sans nom, le nom le plus récent trouvé dans les matchs plus anciens de l'équipe (affiché en italique, à vérifier).</li>
+      <li>Tout en bas, <b>Arbitres</b> (facultatif) : vos noms apparaissent seulement dans votre rapport, jamais sur la page des parents. Arbitre 1 reprend le nom du match précédent, et les noms déjà utilisés sont proposés pendant la saisie.</li>
+      <li>Touchez <b>Créer</b>, puis ouvrez le match dans la liste.</li>
+    </ol>
+    <p>L'écran <b>Matchs</b> classe les matchs en quatre groupes : <b>En cours</b>, <b>Aujourd'hui</b> (par heure), <b>À venir</b> (le plus proche d'abord) et <b>Terminés</b> (les 10 derniers, puis « Voir les plus anciens »). Un match dont une équipe contient le mot « test » (par exemple « Arlon Test ») va dans une cinquième section, <b>Tests</b>, tout en bas. Un tap sur le titre d'une section (sauf En cours) la plie ou la déplie ; le nombre de matchs reste affiché et l'appli retient votre choix. Chaque ligne montre les couleurs des clubs, le score ou l'heure, et « Partagé » quand les parents suivent. Pour supprimer un match, touchez <b>Modifier</b> en haut, puis la corbeille du match.</p>
+    <figure><img src="aide/composition.jpg" alt="Composition, liste des matchs et écran avant le coup d'envoi" loading="lazy"></figure>
+    <p>Le mode <b>Noms et rôles</b> permet d'ajouter le gardien (GK), le capitaine (C) et un nom. Les noms restent sur votre téléphone : ils ne sont jamais envoyés en ligne ni montrés aux parents.</p>
+    <p><b>Sauvegarder les noms.</b> Comme les noms ne sont que sur le téléphone, pensez à les exporter : écran <b>Compte</b>, section <b>Noms des joueurs</b>, <b>Exporter les noms</b>, puis « Enregistrer dans Fichiers » (votre iCloud). Sur un nouveau téléphone, <b>Importer un fichier</b> les remet en place, avec un aperçu avant d'appliquer ; un nom déjà présent n'est jamais remplacé sans votre choix. L'écran Compte signale les noms ajoutés depuis la dernière sauvegarde. Le fichier contient des noms d'enfants : gardez-le pour vous.</p>
+    <div class="tbl"><table>
+      <tr><th>Format</th><th>Utilisation</th><th>Vert</th><th>Jaune par défaut</th><th>Chrono PC</th></tr>
+      <tr><td>2×35</td><td>Outdoor par défaut</td><td>2 min</td><td>5 min</td><td>40 s</td></tr>
+      <tr><td>4×17:30</td><td>Belgian League</td><td>2 min</td><td>5 min</td><td>40 s</td></tr>
+      <tr><td>2×30</td><td>Gents, Ladies, U14</td><td>2 min</td><td>5 min</td><td>40 s</td></tr>
+      <tr><td>2×25</td><td>U10 à U12</td><td>2 min</td><td>5 min</td><td>40 s</td></tr>
+      <tr><td>4×15</td><td>Indoor par défaut</td><td>1 min</td><td>2 min</td><td>30 s</td></tr>
+      <tr><td>4×10</td><td>Indoor Honneur, U9 à U12</td><td>1 min</td><td>2 min</td><td>30 s</td></tr>
+    </table></div>
+
+    <h3>Étape 4 : l'écran du match</h3>
+    <p>Tout le match se joue depuis cet écran. Les numéros renvoient au tableau en dessous.</p>
+    <figure><img src="aide/ecran-numerote.jpg" alt="Écran du match, numéroté de 1 à 13" loading="lazy"></figure>
+    <div class="tbl"><table>
+      <tr><th></th><th>Élément</th><th>À quoi ça sert</th></tr>
+      <tr><td class="n"><span>1</span></td><td>Statut</td><td>« Sur cet appareil », « Synchronisé », ou « En direct · 4 suivent » quand le match est partagé</td></tr>
+      <tr><td class="n"><span>2</span></td><td>Crayon</td><td>Modifier le match (équipes, composition)</td></tr>
+      <tr><td class="n"><span>3</span></td><td>Partager</td><td>Envoyer le lien aux parents ou au tableau iPad (étape 7)</td></tr>
+      <tr><td class="n"><span>4</span></td><td>Chrono</td><td>Temps restant ou écoulé dans la période</td></tr>
+      <tr><td class="n"><span>5</span></td><td>Start / Pause</td><td>Lancer et arrêter le chrono ; -10 et +10 corrigent de 10 secondes</td></tr>
+      <tr><td class="n"><span>6</span></td><td>Période +</td><td>Passer à la période suivante (« Fin » à la dernière). S'il reste du temps au chrono, l'appli demande confirmation ; les suspensions en cours continuent dans la période suivante avec leur temps restant</td></tr>
+      <tr><td class="n"><span>7</span></td><td>Chrono PC</td><td>Décompte du penalty corner en cours ; la croix le ferme</td></tr>
+      <tr><td class="n"><span>8</span></td><td>Score</td><td>Score, buteurs avec la minute, nombre de PC et de strokes</td></tr>
+      <tr><td class="n"><span>9</span></td><td>Suspension</td><td>Joueur suspendu et temps restant ; une alerte sonne quand il peut rentrer</td></tr>
+      <tr><td class="n"><span>10</span></td><td>BUT</td><td>Ajoute un but à l'équipe</td></tr>
+      <tr><td class="n"><span>11</span></td><td>PC / Stroke</td><td>Compte un penalty corner (et lance son chrono) ou un stroke</td></tr>
+      <tr><td class="n"><span>12</span></td><td>Carton</td><td>Donne un carton vert, jaune ou rouge</td></tr>
+      <tr><td class="n"><span>13</span></td><td>Timeline, Rapport, Annuler</td><td>Revoir et corriger le match, voir le rapport, ou annuler la dernière action</td></tr>
+      <tr><td class="n"><span>14</span></td><td>Cadenas</td><td>Verrou anti-poche : rouge quand l'écran est verrouillé (appui de 2 secondes n'importe où pour verrouiller, bouton du bas pour déverrouiller)</td></tr>
+    </table></div>
+
+    <h3>Étape 5 : pendant le match</h3>
+    <ul>
+      <li><b>Un but</b> : touchez <b>BUT</b> sous l'équipe, puis le numéro du buteur. Partout (écran de match, timeline, page des parents, rapport, image), un but s'affiche avec une petite balle suivie du numéro ; <b>#?</b> en rouge signale un but sans buteur. Un but sur penalty corner porte les lettres <b>PC</b> (orange) en haut à droite de la balle, un but sur stroke les lettres <b>PS</b> (violet). Pas sûr ? Touchez <b>Plus tard</b> et ajoutez-le ensuite depuis la timeline. En haut de la feuille, <b>Jeu / Sur PC / Sur stroke</b> indique comment le but a été marqué : l'appli choisit « Sur PC » si le chrono du PC de l'équipe tourne (ou PC il y a moins de 40 s de jeu) et « Sur stroke » après un stroke de l'équipe (moins de 2 min) ; un tap corrige. Sur stroke, si le tireur a été indiqué, l'appli ne redemande pas le joueur : le tireur est le buteur, touchez <b>OK</b> (ou <b>Changer le buteur</b> en cas d'erreur).</li>
+      <li><b>Un carton</b> : touchez <b>Carton</b>, choisissez la couleur (la durée du jaune s'ajuste avec - et +), puis touchez le joueur. La suspension s'affiche sous l'équipe avec son décompte. Deuxième vert pour le même joueur : l'appli propose directement un jaune de 2 minutes (réglable, 2 minutes minimum), qui remplace le vert en cours. Deuxième jaune : l'appli propose le rouge (exclusion), avec l'exception jaune capitaine + jaune personnel en petit.</li>
+      <li><b>Carton au staff</b> (coach, coach adjoint, manager, kiné, médecin) : choisissez Jaune ou Rouge, puis <b>Coach / staff</b> (pas de vert pour le staff), tapez éventuellement le nom (il n'apparaît que dans votre rapport) et touchez la fonction. Jaune : 2 minutes par défaut (réglable), l'équipe joue à un de moins. Rouge : la personne quitte la salle et l'équipe joue 4 minutes à un de moins (art. 34 RBHA). Les personnes déjà sanctionnées apparaissent en haut ; un deuxième jaune pour la même personne propose le rouge. À la fin du décompte, l'alerte indique « UN JOUEUR PEUT RENTRER » : l'équipe se complète (au jaune, le coach revient au banc). Parents et tableau voient la fonction (« Coach »), jamais le nom.</li>
+      <li><b>Un penalty corner</b> : touchez <b>PC</b> sous l'équipe. Le chrono PC démarre en haut de l'écran.</li>
+      <li><b>Un stroke</b> : touchez <b>Stroke</b> sous l'équipe. Le chrono du match s'arrête tout seul et l'appli demande qui tire (ou <b>Plus tard</b>). Relancez le chrono avec <b>Start</b> après le stroke.</li>
+      <li><b>Gardien sorti</b> : le petit lien sous la carte de l'équipe indique qu'elle joue sans gardien (« Sans gardien » sur la carte, bandeau rouge chez les parents). Le même lien, devenu <b>Gardien rentré</b>, annule.</li>
+      <li><b>Une erreur</b> : <b>Annuler le dernier</b> retire la dernière action. Pour une action plus ancienne, passez par la timeline (étape 6).</li>
+    </ul>
+    <figure><img src="aide/pendant-le-match.jpg" alt="Après un but, donner un carton, suspension et chrono PC" loading="lazy"></figure>
+    <p>L'écran reste allumé pendant le match. Le son ne marche qu'après un premier tap dans l'appli : touchez l'écran une fois avant le coup d'envoi. Entre deux périodes, l'appli affiche le décompte de la pause, avec <b>+1 min</b> et <b>Démarrer Q2</b>.</p>
+    <p><b>Alertes en grand.</b> À la fin d'une période (bleu), d'une suspension (vert, « #8 PEUT RENTRER ») ou d'une pause (orange), l'écran entier se colore et clignote pendant 3 secondes, en plus du son. Un tap le ferme sans rien enregistrer.</p>
+    <p><b>Verrou anti-poche.</b> Gardez le doigt deux secondes n'importe où sur l'écran du match (même sur un bouton, qui n'est alors pas déclenché) : tous les boutons se bloquent, par exemple pour mettre le téléphone en poche. Le cadenas en haut devient rouge. Le chrono, le score et les suspensions restent visibles et les alertes s'affichent toujours. Pour déverrouiller, gardez le doigt une seconde sur le grand bouton <b>Maintenir pour déverrouiller</b>, en bas.</p>
+    <figure><img src="aide/alertes.jpg" alt="Alerte de fin de période, écran verrouillé et deuxième carton vert transformé en jaune" loading="lazy"></figure>
+
+    <h3>Étape 6 : corriger et terminer le match</h3>
+    <ul>
+      <li><b>Timeline</b> : tout le match dans l'ordre, période par période. <b>Touchez un événement pour le corriger</b> : type, équipe, joueur, moment. Vous pouvez aussi l'annuler ou le rétablir. <b>+ Ajouter un événement oublié</b> crée un but, un carton ou un PC après coup.</li>
+      <li><b>Rapport</b> : score, tableau des buts par période, liste des buteurs de chaque équipe (« #9 · 2 buts »), déroulé avec les minutes, statistiques et compositions. Numéros seulement, sans les annulations ; les noms des arbitres et du staff sanctionné y figurent s'ils ont été saisis.</li>
+    </ul>
+    <figure><img src="aide/timeline-rapport.jpg" alt="Timeline, correction d'un événement et rapport" loading="lazy"></figure>
+    <p>En bas du rapport, <b>Copier le texte</b> prépare un résumé à coller dans WhatsApp, et <b>Partager l'image</b> crée l'image ci-dessous, avec les logos des clubs.</p>
+    <figure style="max-width:320px;margin-left:auto;margin-right:auto"><img src="aide/image-partagee.jpg" alt="Image du rapport à partager dans WhatsApp" loading="lazy"></figure>
+
+    <h3>Étape 7 : partager le match</h3>
+    <p>Touchez <b>Partager</b> (n° 3) avant ou pendant le match. Un compte est nécessaire.</p>
+    <ol>
+      <li>Choisissez <b>Parents</b> ou <b>Tableau iPad</b> : ce sont deux liens différents pour le même match.</li>
+      <li>Faites scanner le QR code, ou touchez <b>Copier le lien</b> ou <b>Envoyer…</b> (WhatsApp, SMS, e-mail).</li>
+      <li>Choisissez ce que voient les spectateurs : cartons et suspensions, penalty corners et strokes. L'option <b>Afficher sur la page du club</b> (activée par défaut, désactivez-la pour un match sans lien avec le club) ajoute le match à la page « En direct » du club. L'appli affiche alors le QR code de cette page, avec <b>Copier le lien</b> et <b>Envoyer…</b> : les parents la scannent une fois et la gardent sur leur écran d'accueil.</li>
+    </ol>
+    <figure><img src="aide/partager.jpg" alt="Partager avec les parents ou avec le tableau iPad" loading="lazy"></figure>
+    <figure><img src="aide/page-club.jpg" alt="Option Afficher sur la page du club, page En direct et retour à la liste" loading="lazy"></figure>
+    <p>Le nombre de personnes qui suivent s'affiche en direct. <b>Arrêter le partage</b> coupe l'accès tout de suite ; <b>Relancer le partage</b> le rouvre avec le même lien. Sans action pendant 24 heures, le lien expire de lui-même.</p>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== PARENTS -->
+    <h2 id="parents">Pour les parents</h2>
+    <p>Pour suivre un match, il suffit d'ouvrir le lien envoyé par l'arbitre ou de scanner son QR code. Pas d'appli à installer, pas de compte, pas de données demandées.</p>
+    <p><b>Page « En direct » du club.</b> L'adresse <b>pljsapp.github.io/hockeymatch/direct.html</b> liste les matchs que les arbitres ont choisi d'afficher sur la page du club, avec le score et le temps. Un tap ouvre le suivi du match, et <b>‹ Tous les matchs en direct</b>, en haut, ramène à la liste. Ajoutez-la à l'écran d'accueil pour la retrouver à chaque match. Les matchs de test (« test » dans un nom d'équipe) n'y apparaissent pas ; l'arbitre les voit avec l'adresse <b>direct.html?tests</b>.</p>
+    <p><b>Notifications.</b> Sous chaque match de la page « En direct », <b>🔔 Suivre</b> propose trois choix : <b>ce match seulement</b> (le suivi s'arrête tout seul à la fin du match), ou l'une des deux équipes pour <b>tous ses matchs de la saison</b>. On peut cocher plusieurs choix. On reçoit les buts, les cartons, le coup d'envoi, les pauses et la fin, pour les deux équipes du match (uniquement les matchs affichés sur la page du club, numéros des joueurs seulement). <b>Gérer</b>, en haut, liste les matchs et les équipes suivis, permet de les retirer et de choisir les types de notifications. Sur iPhone, il faut d'abord ajouter la page à l'écran d'accueil et l'ouvrir depuis l'icône ; sur Android, ça marche aussi depuis le navigateur. Si l'arbitre masque les cartons, aucune notification de carton n'est envoyée.</p>
+    <p><b>Réactions.</b> La barre <b>Réagir</b>, en bas de la page, envoie 👏 👍 🔥 💪 ou ❤️ pour le match ; toucher le logo ou le nom d'une équipe l'encourage, et toucher un but l'applaudit (les compteurs apparaissent dès la première réaction). Les réactions de tous les parents s'affichent en direct, et le rapport de fin de match en fait le total. Pas de message libre, une réaction par seconde au maximum ; l'arbitre ne voit rien pendant le match.</p>
+    <p><b>Animations.</b> Quand un but, un penalty corner, un stroke ou un carton arrive en direct, une courte animation l'annonce : bannière « BUT ! » avec le numéro et confettis aux couleurs de l'équipe, bannière orange pour un PC, effet projecteur pour un stroke, carton qui surgit pour un carton. Rien ne bouge à l'ouverture de la page ni dans le rapport, et l'animation est raccourcie si le téléphone a réduit les animations.</p>
+    <figure><img src="aide/page-parents.jpg" alt="Page de suivi des parents" loading="lazy"></figure>
+    <p>La page montre, de haut en bas :</p>
+    <ul>
+      <li>le <b>score</b> et les logos des deux équipes ;</li>
+      <li>le <b>temps</b> de la période en cours, ou le décompte de la pause ;</li>
+      <li>les <b>suspensions en cours</b>, avec le temps restant, et le penalty corner en cours ;</li>
+      <li>le <b>déroulé du match</b> période par période : buts (avec « PC » ou « stroke » quand le but vient d'un penalty corner ou d'un stroke), cartons, penalty corners, strokes et gardien sorti (toucher Q1, Q2… en haut fait défiler le déroulé jusqu'à ce quart-temps) ;</li>
+      <li>un <b>bandeau rouge</b> quand une équipe joue sans gardien ;</li>
+      <li>les <b>statistiques</b> : penalty corners et strokes de chaque équipe, sous la forme convertis / obtenus (par exemple 1/4).</li>
+    </ul>
+    <p>Chaque action de l'arbitre apparaît en une seconde environ. Si le réseau décroche, la page se remet à jour toute seule toutes les 30 secondes. Les joueurs n'apparaissent que par leur numéro. Le lien cesse de fonctionner 24 heures après le match.</p>
+    <p><b>Rapport de fin de match.</b> Dès que l'arbitre termine le match, la page de suivi devient le rapport : score, buts par période, buteurs (une petite balle par but, #? quand le buteur n'est pas indiqué), déroulé, statistiques et compositions, numéros seulement. Les éléments que l'arbitre a masqués (cartons, PC) n'y figurent pas. <b>Partager l'image</b> et <b>Copier le texte</b> permettent de l'envoyer dans le groupe de l'équipe. Sur la page « En direct » du club, les matchs terminés restent dans <b>Terminés aujourd'hui</b> avec la mention « Rapport ».</p>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== IPAD -->
+    <h2 id="ipad">Le tableau iPad</h2>
+    <p>En indoor, un iPad posé à la table de marque et tourné vers le terrain affiche le match en grand pour les joueurs, le banc et le public.</p>
+    <figure><img src="aide/tableau-ipad.jpg" alt="Tableau iPad à la table de marque" loading="lazy"></figure>
+    <ol>
+      <li>Posez l'iPad à l'horizontale, branché si possible.</li>
+      <li>Sur le téléphone de l'arbitre : <b>Partager</b>, puis <b>Tableau iPad</b>.</li>
+      <li>Scannez le QR code avec l'appareil photo de l'iPad et ouvrez le lien. Touchez l'écran une fois pour lancer l'affichage.</li>
+    </ol>
+    <p>Le tableau montre le score, le temps et la période, le chrono du penalty corner en orange, et les suspensions en cours. Quand une suspension se termine, il affiche « #5 PEUT RENTRER » pendant 15 secondes. L'iPad a besoin de réseau : Wi-Fi de la salle, ou partage de connexion de l'iPhone de l'arbitre.</p>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== CLUB -->
+    <h2 id="club">Pour le club</h2>
+    <p>L'appli remplace le chronomètre, le carnet et les messages WhatsApp « c'est combien ? » pendant un match. Elle s'utilise dans le navigateur (Safari, Chrome), s'installe sur l'écran d'accueil comme une appli normale et fonctionne sans réseau pendant le match.</p>
+    <div class="tbl"><table>
+      <tr><th>Pour</th><th>Ce que ça change</th></tr>
+      <tr><td>L'arbitre</td><td>Formats belges déjà réglés, suspensions et chrono PC décomptés tout seuls, alerte sonore quand un joueur peut rentrer, rapport de match prêt à envoyer</td></tr>
+      <tr><td>Les parents</td><td>Score, temps et événements en direct sur leur téléphone, sans appli ni compte</td></tr>
+      <tr><td>La table de marque (indoor)</td><td>Score, temps, suspensions et PC en grand sur un iPad tourné vers le public</td></tr>
+      <tr><td>Le club</td><td>Rien à installer ni à payer ; les matchs viennent du calendrier hockey.be</td></tr>
+    </table></div>
+    <h3>Protection des enfants</h3>
+    <p>Les parents et le public ne voient jamais le nom d'un joueur, seulement son numéro. L'arbitre peut taper des noms pour s'y retrouver, mais ils restent sur son téléphone : ils ne partent jamais en ligne. Il n'y a ni publicité, ni statistiques de visite. Un lien de suivi cesse de fonctionner 24 heures après la dernière action de l'arbitre, et les matchs sont effacés 12 mois après leur date.</p>
+    <h3>Ce que l'appli n'est pas</h3>
+    <p>Ce n'est pas la feuille de match officielle et elle n'est pas liée à Hockey Belgium. Le chrono et le score affichés sont une aide : la décision des arbitres et la feuille officielle font foi.</p>
+    <h3>Qui peut l'utiliser</h3>
+    <p>Les arbitres du club créent leur compte eux-mêmes avec le code du club, à demander à <a href="mailto:hockeymatchapp@icloud.com">hockeymatchapp@icloud.com</a>. Les parents n'ont besoin de rien : un lien ou un QR code suffit.</p>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== DONNÉES -->
+    <h2 id="donnees">Les données</h2>
+    <p>L'appli garde le minimum, et l'efface toute seule. Le détail complet est sur la page <a href="confidentialite.html">Tes données et celles des joueurs</a>.</p>
+    <div class="tbl"><table>
+      <tr><th>Donnée</th><th>Où</th><th>Combien de temps</th></tr>
+      <tr><td>E-mail et mot de passe de l'arbitre (chiffré)</td><td>En ligne, chez Supabase à Francfort (Union européenne)</td><td>Jusqu'à la suppression du compte</td></tr>
+      <tr><td>Matchs : équipes, date, lieu, noms des arbitres (s'ils sont saisis), numéros, gardien et capitaine, buts, cartons, PC, temps</td><td>Sur le téléphone et en ligne</td><td>12 mois après la date du match</td></tr>
+      <tr><td>Noms des joueurs (si l'arbitre en tape)</td><td>Sur le téléphone de l'arbitre seulement, et dans le fichier de noms s'il l'exporte</td><td>Sur le téléphone : 12 mois, comme le match. Le fichier exporté : jusqu'à ce que l'arbitre le supprime</td></tr>
+      <tr><td>Copie du match pour les parents (numéros seulement)</td><td>En ligne</td><td>Vidée à l'arrêt du partage, effacée 7 jours après l'expiration du lien</td></tr>
+      <tr><td>Parents qui suivent</td><td>Rien n'est enregistré</td><td>Sans objet</td></tr>
+      <tr><td>Parents abonnés aux notifications</td><td>En ligne : adresse de notification anonyme du téléphone, équipes et matchs suivis, types de notifications</td><td>Match suivi : jusqu'à la fin du match (au plus le lendemain). Équipes : jusqu'au désabonnement, au plus 12 mois sans changement</td></tr>
+    </table></div>
+    <p>Le responsable de l'appli dispose d'un écran Administration (visible sur son seul compte) qui établit des statistiques d'équipes, d'arbitrage, de buteurs et de cartons à partir des matchs enregistrés en ligne : numéros et fonctions seulement, jamais de nom de joueur ni de staff, matchs de test et doublons exclus. Tout s'exporte en un fichier Excel (un onglet par tableau, toutes les saisons). Il peut aussi corriger ces statistiques (fusionner deux noms d'équipe, exclure un match, corriger ou ajouter un but, un PC ou un carton, ajouter un match non encodé, et choisir la bonne version quand deux arbitres ont encodé le même match différemment) : ces corrections restent à part et ne modifient jamais le match ni le rapport de l'arbitre. Un arbitre peut supprimer son compte et tous ses matchs en ligne à tout moment, depuis l'écran Compte. Un parent qui souhaite qu'un match de son enfant soit retiré peut écrire à <a href="mailto:hockeymatchapp@icloud.com">hockeymatchapp@icloud.com</a>.</p>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== LIMITES -->
+    <h2 id="limites">Limites et astuces</h2>
+    <p>L'appli est une page web installée sur l'écran d'accueil, pas une appli de l'App Store. Quelques comportements en découlent.</p>
+    <div class="tbl"><table>
+      <tr><th>Situation</th><th>Ce qui se passe</th><th>Que faire</th></tr>
+      <tr><td>Téléphone verrouillé</td><td>Le chrono reste juste, mais l'alerte (son et écran coloré) n'apparaît qu'au retour dans l'appli</td><td>Garder l'appli ouverte pendant le match</td></tr>
+      <tr><td>Pas de son</td><td>Le téléphone exige un premier tap</td><td>Toucher l'écran une fois avant le coup d'envoi</td></tr>
+      <tr><td>Pas de réseau</td><td>L'arbitrage marche ; le partage et la sauvegarde attendent</td><td>Rien : tout part dès que le réseau revient</td></tr>
+      <tr><td>Nouvelle version de l'appli</td><td>Elle s'affiche au lancement suivant</td><td>Fermer complètement l'appli, puis la rouvrir. Le numéro de version est en bas de l'écran Compte</td></tr>
+      <tr><td>Match absent du calendrier</td><td>Le calendrier dépend de hockey.be</td><td>Créer le match à la main (nom des équipes et format)</td></tr>
+      <tr><td>Nouveau téléphone, icône supprimée ou nouvelle adresse</td><td>Les matchs reviennent avec le compte, mais pas les noms des joueurs (ils ne sont jamais en ligne)</td><td>Importer le fichier de noms exporté depuis l'écran Compte</td></tr>
+      <tr><td>Ouverte dans Safari sans installation</td><td>Safari peut effacer les données après 7 jours sans visite</td><td>Installer l'appli sur l'écran d'accueil (étape 1)</td></tr>
+      <tr><td>Mot de passe oublié</td><td>Pas encore de réinitialisation par e-mail</td><td>Écrire à hockeymatchapp@icloud.com</td></tr>
+    </table></div>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+
+    <!-- ===================================================== ADRESSES -->
+    <h2 id="adresses">Adresses et contact</h2>
+    <div class="tbl"><table>
+      <tr><th>Pour</th><th>Adresse</th></tr>
+      <tr><td>L'arbitre (l'appli)</td><td><a href="https://pljsapp.github.io/hockeymatch/">pljsapp.github.io/hockeymatch</a></td></tr>
+      <tr><td>Les parents</td><td>Un lien propre à chaque match, envoyé par l'arbitre ou en QR code</td></tr>
+      <tr><td>La table de marque (iPad)</td><td>Un lien propre à chaque match, en QR code sur le téléphone de l'arbitre</td></tr>
+      <tr><td>Données personnelles</td><td><a href="confidentialite.html">Tes données et celles des joueurs</a></td></tr>
+      <tr><td>Contact (code du club, questions)</td><td><a href="mailto:hockeymatchapp@icloud.com">hockeymatchapp@icloud.com</a></td></tr>
+    </table></div>
+    <a class="top" href="#haut">↑ Retour au sommaire</a>
+  </main>
+  <script>
+    // Sommaire : défile sans ajouter d'étape dans l'historique (sinon « Retour » ramènerait au sommaire)
+    document.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => {
+      const t = document.getElementById(a.getAttribute('href').slice(1));
+      if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }));
+    // Retour : vers la page de suivi si l'on vient de là, sinon vers l'écran Compte de l'appli
+    document.getElementById('back').addEventListener('click', (e) => {
+      try {
+        const r = document.referrer ? new URL(document.referrer) : null;
+        if (r && r.origin === location.origin && /suivi\.html$/.test(r.pathname)) { e.preventDefault(); location.href = r.href; }
+      } catch { /* rien */ }
+    });
+  </script>
+</body>
+</html>
