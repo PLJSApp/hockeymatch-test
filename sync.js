@@ -116,12 +116,12 @@ export async function signIn(email, password) {
 
 /// Retourne true si un e-mail de confirmation a été envoyé (compte pas encore actif).
 /// Le code du club est vérifié par Supabase (crochet « Before User Created ») : sans le bon code, pas de compte.
-export async function signUp(email, password, clubCode) {
+export async function signUp(email, password, clubCode, displayName = '') {
   if (!sb) throw new Error('Synchronisation indisponible');
   const { data, error } = await sb.auth.signUp({
     email: email.trim(),
     password,
-    options: { emailRedirectTo: appBaseUrl(), data: { club_code: (clubCode || '').trim() } },
+    options: { emailRedirectTo: appBaseUrl(), data: { club_code: (clubCode || '').trim(), display_name: (displayName || '').trim().slice(0, 40) } },
   });
   if (error) throw new Error(frenchError(error));
   return !data.session;
@@ -402,3 +402,24 @@ function broadcast(m) {
   Promise.resolve(live.channel.send({ type: 'broadcast', event: m.share.enabled ? 'snap' : 'stop', payload: snapshot }))
     .catch(() => {});
 }
+
+
+// MARK: - Clubs (étape 1, 27/12/2026, appli de test)
+async function rpc(fn, args) {
+  if (!sb) throw new Error('Synchronisation indisponible');
+  const { data, error } = await sb.rpc(fn, args);
+  if (error) throw new Error(error.message || 'Erreur');
+  return data;
+}
+export const clubOfCode = async (code) => (await rpc('hmm_club_du_code', { p_code: code }))?.[0] || null;
+export const myClubs = () => rpc('hmm_mes_clubs');
+export const myName = () => rpc('hmm_mon_nom');
+export const setMyName = (name) => rpc('hmm_changer_nom', { p_name: name });
+export const joinClub = (code) => rpc('hmm_rejoindre_club', { p_code: code });
+export const leaveClub = (id) => rpc('hmm_quitter_club', { p_club: id });
+export const club = (id) => rpc('hmm_club', { p_club: id });
+export const clubSetCode = (id, code) => rpc('hmm_club_changer_code', { p_club: id, p_code: code });
+export const clubSetRole = (id, user, role) => rpc('hmm_club_role', { p_club: id, p_user: user, p_role: role });
+export const clubRemove = (id, user) => rpc('hmm_club_retirer', { p_club: id, p_user: user });
+export const allClubs = () => rpc('hmm_tous_clubs');
+export const createClub = (name, hb, code, adminEmail) => rpc('hmm_creer_club', { p_name: name, p_hb_name: hb, p_code: code, p_admin_email: adminEmail });

@@ -195,6 +195,8 @@ function parseRoute() {
   if (h.startsWith('#/edit/')) return { view: 'new', editId: decodeURIComponent(h.slice(7)) };
   if (h === '#/compte') return { view: 'account' };
   if (h === '#/admin') return { view: 'admin' };
+  if (h === '#/clubs') return { view: 'clubs' };
+  if (h.startsWith('#/club/')) return { view: 'club', id: decodeURIComponent(h.slice(7)) };
   return { view: 'home' };
 }
 
@@ -422,6 +424,8 @@ function render() {
   else if (ui.route.view === 'new') app.innerHTML = newMatchView();
   else if (ui.route.view === 'account') app.innerHTML = accountView();
   else if (ui.route.view === 'admin') app.innerHTML = adminView();
+  else if (ui.route.view === 'club') app.innerHTML = clubView(ui.route.id);
+  else if (ui.route.view === 'clubs') app.innerHTML = clubsView();
   else if (ui.route.view === 'live') {
     const m = currentMatch();
     app.innerHTML = m ? liveView(m) : '';
@@ -1346,6 +1350,119 @@ function adminView() {
     <button class="btn block adm-xls" data-action="admin-xlsx">Exporter tout en Excel<small>Un onglet par tableau · toutes les saisons et toutes les équipes</small></button>`;
 }
 
+// MARK: - Clubs (étape 1, 27/12/2026, appli de test)
+const clubState = { loadedFor: null, mine: null, name: '', editName: false, join: false, club: null, clubId: null, open: null, confirm: null,
+  editCode: false, all: null, newClub: { q: '', pick: '', code: '' }, codePreview: { code: '', club: undefined } };
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+const clubLogo = (name, cls = '') => {
+  const src = Colors.localLogo(name);
+  const c = Colors.clubTable()[name]?.[0] || Colors.DEFAULT_A;
+  return src ? `<img class="club-logo ${cls}" src="${esc(src)}" alt="">` : `<span class="club-logo ${cls} ini" style="background:${c}">${esc(name.slice(0, 2).toUpperCase())}</span>`;
+};
+function loadClubs(force = false) {
+  const uid = Sync.state.user?.id || null;
+  if (!uid) { clubState.loadedFor = null; clubState.mine = null; clubState.name = ''; return; }
+  if (!force && clubState.loadedFor === uid) return;
+  clubState.loadedFor = uid;
+  Promise.all([Sync.myClubs(), Sync.myName(), Colors.loadClubColors()]).then(([mine, name]) => {
+    clubState.mine = mine || []; clubState.name = name || '';
+    if (['account', 'club'].includes(ui.route.view)) render();
+  }).catch((e) => { clubState.mine = []; clubState.error = e.message; render(); });
+}
+function clubsSection() {
+  loadClubs();
+  const mine = clubState.mine;
+  const rows = mine === null ? '<div class="clubrow"><span class="hint">Chargement…</span></div>'
+    : mine.length ? mine.map((c) => `<a class="clubrow" href="#/club/${encodeURIComponent(c.id)}">${clubLogo(c.hb_name)}<div class="mm"><b>${esc(c.name)}</b>
+        <small>${c.members} arbitre${c.members > 1 ? 's' : ''}${c.role === 'admin' ? ' · tu es admin du club' : ' · arbitre'}</small></div><span class="chev">›</span></a>`).join('')
+      : '<div class="clubrow"><span class="hint">Tu ne fais encore partie d\'aucun club.</span></div>';
+  return `<div class="section-title">Mes clubs</div>
+    <div class="club-list">${rows}</div>
+    ${clubState.join
+      ? `<div class="panel"><label class="hint" for="club-join-code">Code du club à rejoindre</label>
+          <div class="club-inline"><input class="input" id="club-join-code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn primary" data-action="club-join">Rejoindre</button></div></div>`
+      : '<button class="btn block outline" data-action="club-join-open">+ Rejoindre un autre club avec son code</button>'}`;
+}
+function clubCodePreview() {
+  const p = clubState.codePreview;
+  if (!p.code || p.code.length < 4 || p.club === undefined) return '';
+  return p.club ? `<div class="ok-club">${clubLogo(p.club.hb_name)}<span>Code valide : tu rejoindras <b>${esc(p.club.name)}</b></span></div>`
+    : '<div class="hint" style="color:var(--red-text)">Ce code ne correspond à aucun club.</div>';
+}
+function memberRow(c, m) {
+  const open = clubState.open === m.user_id && c.is_admin && !m.me;
+  const role = m.role === 'admin' ? '<span class="role adm">Admin club</span>' : '<span class="role">Arbitre</span>';
+  const since = new Date(m.joined_at).toLocaleDateString('fr-BE', { month: 'short', year: 'numeric' });
+  return `<div class="mem ${c.is_admin && !m.me ? 'click' : ''}" ${c.is_admin && !m.me ? `data-action="club-mem" data-id="${esc(m.user_id)}"` : ''}>
+      <span class="av">${esc((m.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>
+      <div class="mm"><b>${esc(m.name)}${m.me ? ' <small>(toi)</small>' : ''}</b><small>${m.email ? esc(m.email) + ' · ' : ''}depuis ${esc(since)}</small></div>
+      ${role}${c.is_admin && !m.me ? `<span class="chev">${open ? '⌄' : '›'}</span>` : ''}
+    </div>
+    ${open ? `<div class="mem-actions">
+      ${m.role === 'admin' ? `<button class="btn block" data-action="club-role" data-id="${esc(m.user_id)}" data-v="umpire">Repasser arbitre</button>`
+        : `<button class="btn block" data-action="club-role" data-id="${esc(m.user_id)}" data-v="admin">Nommer admin du club</button>`}
+      ${clubState.confirm === m.user_id
+        ? `<button class="btn block danger" data-action="club-remove" data-id="${esc(m.user_id)}">Confirmer : retirer ${esc(m.name)} du club</button>
+           <span class="hint">Retiré, il ne voit plus les matchs du club. Il peut revenir avec le code, sauf si tu le changes.</span>`
+        : `<button class="btn block danger" data-action="club-remove-ask" data-id="${esc(m.user_id)}">Retirer du club</button>`}
+    </div>` : ''}`;
+}
+function clubView(id) {
+  const top = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/compte">${ICON.back} Compte</a></div><h1>Mon club</h1><div class="side right"></div></div>`;
+  if (clubState.clubId !== id) {
+    clubState.clubId = id; clubState.club = null; clubState.open = null; clubState.confirm = null; clubState.editCode = false;
+    Sync.club(id).then((c) => { clubState.club = c; render(); }).catch((e) => { clubState.club = { error: e.message }; render(); });
+  }
+  const c = clubState.club;
+  if (!c) return top + '<div class="panel"><span class="hint">Chargement…</span></div>';
+  if (c.error) return top + `<div class="panel"><span class="hint">${esc(c.error)}</span></div>`;
+  const n = c.members.length;
+  return `${top}
+    <div class="club-head">${clubLogo(c.hb_name, 'lg')}<div><b>${esc(c.name)}</b><small>Nom sur hockey.be : « ${esc(c.hb_name)} » · ${n} arbitre${n > 1 ? 's' : ''}</small></div></div>
+    ${c.is_admin ? `<div class="code-card"><b>Code d'inscription</b>
+      ${clubState.editCode
+        ? `<div class="club-inline"><input class="input code-in" id="club-new-code" value="${esc(newCode())}" autocapitalize="characters" spellcheck="false"><button class="btn primary" data-action="club-code-save">Enregistrer</button></div>
+           <span class="hint">Les membres actuels restent dans le club. Le nouveau code remplace l'ancien pour les prochaines inscriptions.</span>
+           <button class="linkbtn" data-action="club-code-edit">Annuler</button>`
+        : `<div class="code-box"><b>${esc(c.code)}</b><button class="linkbtn" data-action="club-code-copy">Copier</button></div>
+           <span class="hint">Tout arbitre qui s'inscrit avec ce code rejoint le club. Partage-le seulement avec les arbitres.</span>
+           <button class="btn block" data-action="club-code-edit">Changer le code</button>`}
+    </div>` : '<div class="hint" style="padding:0 4px">Pour inviter un arbitre, demande le code d\'inscription à un admin du club.</div>'}
+    <div class="section-title">Membres (${n})</div>
+    <div class="club-list">${c.members.map((m) => memberRow(c, m)).join('')}</div>
+    <button class="btn block" data-action="club-leave">Quitter ce club</button>`;
+}
+function clubsView() {
+  const top = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/compte">${ICON.back} Compte</a></div><h1>Tous les clubs</h1><div class="side right"></div></div>`;
+  if (!adminState.ok) return top + '<div class="panel"><span class="hint">Réservé à l\'admin général.</span></div>';
+  if (clubState.all === null) {
+    clubState.all = [];
+    Sync.allClubs().then((l) => { clubState.all = l || []; render(); }).catch((e) => toast(e.message));
+  }
+  const f = clubState.newClub;
+  if (!f.code) f.code = newCode();
+  const names = Object.keys(Colors.clubTable()).sort((a, b) => a.localeCompare(b, 'fr'));
+  const q = f.q.trim().toLowerCase();
+  const pickList = (q ? names.filter((n) => n.toLowerCase().includes(q)) : names).slice(0, 12);
+  return `${top}
+    <div class="club-list">${clubState.all.length ? clubState.all.map((c) => `<a class="clubrow" href="#/club/${encodeURIComponent(c.id)}">${clubLogo(c.hb_name)}<div class="mm"><b>${esc(c.name)}</b>
+      <small>${c.members} arbitre${c.members > 1 ? 's' : ''} · admin : ${esc(c.admins || 'aucun')}</small></div><span class="chev">›</span></a>`).join('')
+      : '<div class="clubrow"><span class="hint">Aucun club pour l\'instant.</span></div>'}</div>
+    <div class="section-title">Nouveau club</div>
+    <div class="panel">
+      <label class="hint" for="club-q">Club sur hockey.be</label>
+      <input class="input" id="club-q" data-club="q" value="${esc(f.q)}" placeholder="Tape le début du nom" autocomplete="off">
+      <div class="pick">${pickList.map((n) => `<button class="${n === f.pick ? 'on' : ''}" data-action="club-pick" data-v="${esc(n)}">${clubLogo(n)}<span>${esc(n)}</span></button>`).join('')}</div>
+      <label class="hint">Code d'inscription</label>
+      <div class="code-box"><b>${esc(f.code)}</b><button class="linkbtn" data-action="club-new-code">Autre code</button></div>
+      <label class="hint" for="club-admin">Admin du club (facultatif) : e-mail d'un compte existant</label>
+      <input class="input" id="club-admin" type="email" autocapitalize="off" placeholder="admin@exemple.be">
+      <button class="btn primary block" data-action="club-create" ${f.pick ? '' : 'disabled'}>${f.pick ? `Créer le club « ${esc(f.pick)} »` : 'Choisis d\'abord le club'}</button>
+      <span class="hint">Les matchs prévus du club viendront automatiquement de hockey.be (étape 2).</span>
+    </div>`;
+}
+
 function accountView() {
   checkAdmin();
   const s = Sync.state;
@@ -1361,14 +1478,20 @@ function accountView() {
     body = `
       <div class="panel">
         <span class="hint">Connecté en tant que</span>
-        <b>${esc(s.user.email)}</b>
-        <span class="hint">${esc(status)}</span>
+        <b>${esc(clubState.name || s.user.email)}</b>
+        <span class="hint">${clubState.name ? esc(s.user.email) + ' · ' : ''}${esc(status)}</span>
+        ${clubState.editName
+          ? `<div class="club-inline"><input class="input" id="club-myname" maxlength="40" value="${esc(clubState.name || '')}" placeholder="ex. Pierre S."><button class="btn primary" data-action="club-name-save">OK</button></div>
+             <span class="hint">Ce nom est vu par les arbitres de tes clubs, à la place de ton e-mail.</span>`
+          : '<button class="linkbtn" style="align-self:flex-start" data-action="club-name-edit">Changer mon nom affiché</button>'}
         ${s.lastError ? `<span class="hint" style="color:var(--red-text)">${esc(s.lastError)}</span>` : ''}
       </div>
+      ${clubsSection()}
       <button class="btn primary block" data-action="sync-now">Synchroniser maintenant</button>
       <button class="btn block" data-action="ask-password">Changer mon mot de passe</button>
       <button class="btn block" data-action="logout">Se déconnecter</button>
       ${adminState.ok ? '<button class="btn block outline" data-action="admin-open">Administration · stats de tous les arbitres</button>' : ''}
+      ${adminState.ok ? '<a class="btn block outline" href="#/clubs">Administration générale · tous les clubs</a>' : ''}
       <div class="hint" style="padding:0 4px">Tes matchs sont sauvegardés en ligne et retrouvés sur un autre téléphone en te connectant avec le même compte.</div>`;
   } else {
     body = `
@@ -1383,8 +1506,11 @@ function accountView() {
       <div class="panel">
         <b>Pas encore de compte ?</b>
         <span class="hint">Remplis ton e-mail et un mot de passe de 8 caractères minimum ci-dessus, ajoute le code du club, puis crée ton compte.</span>
+        <label class="hint" for="acc-name">Nom affiché (vu par les arbitres de ton club)</label>
+        <input class="input" id="acc-name" maxlength="40" autocomplete="name" placeholder="ex. Pierre S." value="${esc(ui.accName || '')}">
         <label class="hint" for="acc-code">Code du club</label>
         <input class="input" id="acc-code" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(ui.accCode || '')}">
+        <div id="acc-club">${clubCodePreview()}</div>
         <button class="btn outline block" data-action="signup">Créer un compte</button>
         <span class="hint">Pas de code ? <a href="mailto:hockeymatchapp@icloud.com?subject=${encodeURIComponent('Demande de code HockeyMatch')}">Demande-le à hockeymatchapp@icloud.com</a></span>
       </div>
@@ -1525,7 +1651,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 65;
+const APP_VERSION = 66;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -1559,7 +1685,7 @@ async function accountSubmit(mode) {
       ui.afterLogin = null;
       go(back || '#/compte');
     } else {
-      const needsConfirm = await Sync.signUp(email, pass, code);
+      const needsConfirm = await Sync.signUp(email, pass, code, (document.getElementById('acc-name')?.value || '').trim());
       msg.style.color = 'var(--green-dark)';
       msg.textContent = needsConfirm
         ? "Compte créé. Ouvre l'e-mail de confirmation, clique sur le lien, puis reviens ici et connecte-toi."
@@ -2412,6 +2538,50 @@ const actions = {
     const f = homeFold();
     f[d.k] = !f[d.k];
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(f)); } catch { /* rien */ }
+    render();
+  },
+  'club-name-edit': () => { clubState.editName = true; render(); },
+  'club-name-save': async () => {
+    const v = document.getElementById('club-myname')?.value.trim() || '';
+    try { await Sync.setMyName(v); clubState.name = v || clubState.name; clubState.editName = false; loadClubs(true); toast('Nom enregistré'); } catch (e) { toast(e.message); }
+    render();
+  },
+  'club-join-open': () => { clubState.join = true; render(); },
+  'club-join': async () => {
+    const code = document.getElementById('club-join-code')?.value.trim() || '';
+    if (!code) return toast('Indique le code du club');
+    try { const name = await Sync.joinClub(code); clubState.join = false; loadClubs(true); toast(`Bienvenue dans ${name}`); } catch (e) { toast(e.message); }
+  },
+  'club-mem': (d) => { clubState.open = clubState.open === d.id ? null : d.id; clubState.confirm = null; render(); },
+  'club-role': async (d) => {
+    try { await Sync.clubSetRole(clubState.clubId, d.id, d.v); clubState.club = await Sync.club(clubState.clubId); clubState.open = null; toast(d.v === 'admin' ? 'Nommé admin du club' : 'Repassé arbitre'); } catch (e) { toast(e.message); }
+    render();
+  },
+  'club-remove-ask': (d) => { clubState.confirm = d.id; render(); },
+  'club-remove': async (d) => {
+    try { await Sync.clubRemove(clubState.clubId, d.id); clubState.club = await Sync.club(clubState.clubId); clubState.open = null; toast('Retiré du club'); } catch (e) { toast(e.message); }
+    render();
+  },
+  'club-code-edit': () => { clubState.editCode = !clubState.editCode; render(); },
+  'club-code-copy': async () => { try { await navigator.clipboard.writeText(clubState.club.code); toast('Code copié'); } catch { toast(clubState.club.code); } },
+  'club-code-save': async () => {
+    const v = document.getElementById('club-new-code')?.value.trim() || '';
+    try { await Sync.clubSetCode(clubState.clubId, v); clubState.club = await Sync.club(clubState.clubId); clubState.editCode = false; toast('Nouveau code enregistré'); } catch (e) { toast(e.message); }
+    render();
+  },
+  'club-leave': async () => {
+    if (!clubState.leaveAsk) { clubState.leaveAsk = true; toast('Touche encore « Quitter ce club » pour confirmer'); setTimeout(() => { clubState.leaveAsk = false; }, 4000); return; }
+    try { await Sync.leaveClub(clubState.clubId); clubState.clubId = null; loadClubs(true); go('#/compte'); toast('Tu as quitté le club'); } catch (e) { toast(e.message); }
+  },
+  'club-pick': (d) => { clubState.newClub.pick = d.v; render(); },
+  'club-new-code': () => { clubState.newClub.code = newCode(); render(); },
+  'club-create': async () => {
+    const f = clubState.newClub;
+    try {
+      await Sync.createClub(f.pick, f.pick, f.code, document.getElementById('club-admin')?.value.trim() || '');
+      toast(`Club « ${f.pick} » créé`);
+      clubState.newClub = { q: '', pick: '', code: '' }; clubState.all = null; loadClubs(true);
+    } catch (e) { toast(e.message); }
     render();
   },
   'admin-open': () => { go('#/admin'); if (!adminState.list) loadAdmin(); },
@@ -3280,4 +3450,32 @@ document.addEventListener('change', (e) => {
   if (k === 'season') { adminState.season = e.target.value; adminState.team = ''; }
   if (k === 'team') { adminState.team = e.target.value; if (!adminState.team && adminState.tab === 'matchs') adminState.tab = 'equipes'; }
   render();
+});
+
+
+// Clubs : aperçu du club pendant qu'on tape le code d'inscription, et recherche du club sur hockey.be
+let codeTimer = null;
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'acc-code') {
+    const code = e.target.value.trim();
+    ui.accCode = code;
+    clubState.codePreview = { code, club: undefined };
+    const box = document.getElementById('acc-club');
+    if (box) box.innerHTML = '';
+    clearTimeout(codeTimer);
+    if (code.length < 4) return;
+    codeTimer = setTimeout(async () => {
+      try { clubState.codePreview = { code, club: await Sync.clubOfCode(code) }; } catch { clubState.codePreview = { code, club: undefined }; }
+      const b = document.getElementById('acc-club');
+      if (b && document.getElementById('acc-code')?.value.trim() === code) b.innerHTML = clubCodePreview();
+    }, 400);
+  } else if (e.target.id === 'acc-name') {
+    ui.accName = e.target.value;
+  } else if (e.target.dataset?.club === 'q') {
+    clubState.newClub.q = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const el = document.getElementById('club-q');
+    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  }
 });
