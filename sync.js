@@ -533,8 +533,12 @@ async function duoPush(id) {
       duoSent.set(id, version);
       setBase(id, M.fromWire(wire, srvOffset));
       duoBroadcast(m); // l'autre arbitre reçoit tout de suite ce qui a été fait (utile après une coupure)
-      if (guestIds.has(id) && m.share?.enabled && m.share.token) {
-        await sb.rpc('hmm_duo_partage', { p_token: m.share.token, p_snapshot: M.publicSnapshot(m, { pcEnd: hooks.getPcEnd(m.id), countdown: hooks.getCountdown() }) });
+      // Lien des parents et page du club : le propriétaire écrit le partage, l'arbitre qui a rejoint met la copie à jour
+      if (m.share?.token) {
+        if (!guestIds.has(id)) await pushShare(m);
+        else if (m.share.enabled) {
+          await sb.rpc('hmm_duo_partage', { p_token: m.share.token, p_snapshot: M.publicSnapshot(m, { pcEnd: hooks.getPcEnd(m.id), countdown: hooks.getCountdown() }) });
+        }
       }
       return;
     }
