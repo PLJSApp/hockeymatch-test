@@ -30,17 +30,24 @@ function extract(s) {
   const logos = s.logoUrls || {};
   const from = localDay(0); // toute la suite de la saison, à partir d'aujourd'hui
   const out = [];
+  const seen = new Map(); // n° d'ordre d'une même affiche dans une poule (aller/retour), compté sur toute la saison
 
-  for (const m of s.matches || []) {
+  const all = (s.matches || []).slice().sort((x, y) => String(x[1]).localeCompare(String(y[1])));
+  for (const m of all) {
     const pool = pools[m[0]];
     if (!pool || !/^\d+$/.test(String(pool[0]))) continue; // uniquement les poules hockey.be (pas EHL, Pro League…)
     const date = m[1];
-    if (!date || date < from) continue;
+    if (!date) continue;
     const poolName = pool[1] || '';
     const a = teams[m[3]];
     const b = teams[m[4]];
     if (!a || !b) continue;
+    const base = `${pool[0]}|${a}|${b}`;
+    const n = (seen.get(base) || 0) + 1;
+    seen.set(base, n);
+    if (date < from) continue;
     out.push({
+      key: `${base}|${n}`,
       date,
       time: m[2] || '',
       pool: poolName,
@@ -136,4 +143,36 @@ export function dayLabel(iso) {
 export function shortVenue(venue) {
   const m = (venue || '').match(/\d{4}\s+(.+)$/);
   return m ? m[1].trim() : (venue || '').split(',').pop().trim();
+}
+
+// MARK: - Matchs prévus d'un club (étape 2, 27/12/2026)
+
+/// « Old Club U14B-1 » appartient au club « Old Club » ?
+export const isClubTeam = (team, hb) => !!hb && team.startsWith(hb + ' ');
+
+/// « Old Club U14B-1 » -> « U14B-1 »
+export const teamCode = (team, hb) => team.slice(hb.length + 1);
+
+/// Groupe d'une équipe pour le filtre « Mes équipes » : U14, Dames, Messieurs…
+export function teamGroup(code) {
+  const u = code.match(/^U(\d+)/);
+  if (u) return 'U' + u[1];
+  return { D: 'Dames', H: 'Messieurs', L: 'Ladies', G: 'Gents' }[code[0]] || 'Autres';
+}
+export const GROUP_ORDER = ['U7', 'U8', 'U9', 'U10', 'U11', 'U12', 'U14', 'U16', 'U19', 'Dames', 'Messieurs', 'Ladies', 'Gents', 'Autres'];
+export const SMALL_GROUPS = ['U7', 'U8', 'U9', 'U10', 'U11'];
+
+/// Tous les matchs à venir d'un club, avec domicile / déplacement.
+/// Domicile : le club est cité en premier (il reçoit), ou le match se joue sur un de ses terrains
+/// (adresses vues au moins deux fois quand il reçoit : « Chaussée de Tongres… », « OLDC 1 »…).
+export function clubMatches(cal, hb) {
+  const list = (cal?.matches || []).filter((m) => isClubTeam(m.a, hb) || isClubTeam(m.b, hb));
+  const count = new Map();
+  for (const m of list) if (isClubTeam(m.a, hb) && m.venue) count.set(m.venue, (count.get(m.venue) || 0) + 1);
+  const homeVenues = new Set([...count.entries()].filter(([, n]) => n >= 2).map(([v]) => v));
+  return list.map((m) => ({
+    ...m,
+    home: isClubTeam(m.a, hb) || homeVenues.has(m.venue),
+    teams: [m.a, m.b].filter((t) => isClubTeam(t, hb)).map((t) => teamCode(t, hb)),
+  }));
 }

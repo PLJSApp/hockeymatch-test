@@ -197,6 +197,12 @@ function parseRoute() {
   if (h === '#/admin') return { view: 'admin' };
   if (h === '#/clubs') return { view: 'clubs' };
   if (h.startsWith('#/club/')) return { view: 'club', id: decodeURIComponent(h.slice(7)) };
+  // Étape 2 (27/12/2026) : matchs prévus du club, équipes suivies, invitation QR
+  const part = (p) => h.slice(p.length).split('/').map(decodeURIComponent);
+  if (h.startsWith('#/prevu/')) { const [club, key] = part('#/prevu/'); return { view: 'planned', club, key }; }
+  if (h.startsWith('#/equipes/')) return { view: 'teams', club: part('#/equipes/')[0] };
+  if (h.startsWith('#/invitation/')) { const [club, key] = part('#/invitation/'); return { view: 'invite', club, key }; }
+  if (h.startsWith('#/rejoindre/')) return { view: 'join', code: part('#/rejoindre/')[0].toUpperCase().replace(/[^A-Z0-9]/g, '') };
   return { view: 'home' };
 }
 
@@ -426,6 +432,10 @@ function render() {
   else if (ui.route.view === 'admin') app.innerHTML = adminView();
   else if (ui.route.view === 'club') app.innerHTML = clubView(ui.route.id);
   else if (ui.route.view === 'clubs') app.innerHTML = clubsView();
+  else if (ui.route.view === 'planned') app.innerHTML = plannedView(ui.route.club, ui.route.key);
+  else if (ui.route.view === 'teams') app.innerHTML = teamsView(ui.route.club);
+  else if (ui.route.view === 'invite') app.innerHTML = inviteView(ui.route.club, ui.route.key);
+  else if (ui.route.view === 'join') app.innerHTML = joinView(ui.route.code);
   else if (ui.route.view === 'live') {
     const m = currentMatch();
     app.innerHTML = m ? liveView(m) : '';
@@ -443,6 +453,18 @@ const FOLD_KEY = 'hmmt.homefold.v1';
 function homeFold() { try { return JSON.parse(localStorage.getItem(FOLD_KEY)) || {}; } catch { return {}; } }
 
 function homeView() {
+  loadClubs();
+  const tab = homeTab();
+  if (tab !== 'mine') {
+    return `
+    <div class="topbar">
+      <div class="side"><button class="iconbtn" data-action="account" aria-label="Compte et synchronisation">${ICON.user}</button></div>
+      <h1>Matchs</h1>
+      <div class="side right"><button class="iconbtn" data-action="new" aria-label="Nouveau match">${ICON.plus}</button></div>
+    </div>
+    ${homeTabs(tab)}
+    ${clubPlannedSection(tab)}`;
+  }
   const today = isoDay(new Date());
   const groups = { live: [], today: [], next: [], done: [], test: [] };
   for (const m of matches) {
@@ -484,6 +506,7 @@ function homeView() {
         ${edit ? '' : `<button class="iconbtn" data-action="new" aria-label="Nouveau match">${ICON.plus}</button>`}
       </div>
     </div>
+    ${edit ? '' : homeTabs('mine')}
     <div id="home-sync">${homeSyncNote()}</div>
     ${edit ? '<div class="hint" style="text-align:center">Touche la corbeille pour supprimer un match.</div>' : ''}
     ${matches.length ? `
@@ -1367,7 +1390,8 @@ function loadClubs(force = false) {
   clubState.loadedFor = uid;
   Promise.all([Sync.myClubs(), Sync.myName(), Colors.loadClubColors()]).then(([mine, name]) => {
     clubState.mine = mine || []; clubState.name = name || '';
-    if (['account', 'club'].includes(ui.route.view)) render();
+    if (['account', 'club', 'home', 'planned', 'teams', 'invite'].includes(ui.route.view)) render();
+    pvPendingInvite();
   }).catch((e) => { clubState.mine = []; clubState.error = e.message; render(); });
 }
 function clubsSection() {
@@ -1461,6 +1485,311 @@ function clubsView() {
       <button class="btn primary block" data-action="club-create" ${f.pick ? '' : 'disabled'}>${f.pick ? `Créer le club « ${esc(f.pick)} »` : 'Choisis d\'abord le club'}</button>
       <span class="hint">Les matchs prévus du club viendront automatiquement de hockey.be (étape 2).</span>
     </div>`;
+}
+
+// MARK: - Matchs prévus du club (étape 2, 27/12/2026)
+// Calendrier hockey.be (robot Pronos) filtré sur le club ; qui arbitre quoi est enregistré dans Supabase.
+
+const pv = { cal: null, loading: false, error: null, umps: {}, umpsFor: null, umpsAt: 0, confirm: null, invite: null, join: null };
+
+function pvPrefs(clubId) {
+  try { return { away: false, teams: null, small: false, ...JSON.parse(localStorage.getItem('hmmt.prevus.' + clubId) || '{}') }; } catch { return { away: false, teams: null, small: false }; }
+}
+function pvSavePrefs(clubId, p) {
+  try { localStorage.setItem('hmmt.prevus.' + clubId, JSON.stringify(p)); } catch { /* rien */ }
+}
+function homeTab() {
+  const mine = clubState.mine || [];
+  let t = null;
+  try { t = localStorage.getItem('hmmt.hometab'); } catch { /* rien */ }
+  return mine.some((c) => c.id === t) ? t : 'mine';
+}
+const pvClub = (id) => (clubState.mine || []).find((c) => c.id === id) || null;
+
+function pvLoad(clubId, force = false) {
+  if ((!pv.cal && !pv.loading && !pv.error) || force) {
+    pv.loading = true; pv.error = null;
+    Cal.loadCalendar(force).then((c) => { pv.cal = c; }).catch((e) => { pv.error = e.message; })
+      .finally(() => { pv.loading = false; pvRerender(); });
+  }
+  if (clubId && (pv.umpsFor !== clubId || force || Date.now() - pv.umpsAt > 60000)) {
+    pv.umpsFor = clubId; pv.umpsAt = Date.now();
+    Sync.plannedUmpires(clubId).then((rows) => {
+      const by = {};
+      for (const r of rows || []) (by[r.plan_key] ||= []).push(r);
+      pv.umps = by; pvRerender();
+    }).catch(() => { /* hors ligne : on garde la dernière liste */ });
+  }
+}
+function pvRerender() {
+  if (['home', 'planned', 'teams', 'invite'].includes(ui.route.view)) render();
+}
+/// Liste des matchs du club, filtrée selon les réglages de ce téléphone.
+function pvList(club, prefs, all = false) {
+  const list = Cal.clubMatches(pv.cal, club.hb_name);
+  if (all) return list;
+  return list.filter((m) => (prefs.away || m.home) && m.teams.some((t) => {
+    if (prefs.teams) return prefs.teams.includes(t);
+    return prefs.small || !Cal.SMALL_GROUPS.includes(Cal.teamGroup(t));
+  }));
+}
+function pvWho(key) {
+  const u = pv.umps[key] || [];
+  const me = u.some((x) => x.me);
+  const others = u.filter((x) => !x.me).map((x) => x.name);
+  if (me) return { cls: 'me', text: others.length ? `Toi + ${others[0]}` : 'Toi · 1 place' };
+  if (u.length >= 2) return { cls: 'full', text: `${others[0]} + ${others[1]}` };
+  if (u.length === 1) return { cls: 'half', text: `${others[0]} · 1 place` };
+  return { cls: 'free', text: 'Libre · 2 places' };
+}
+
+function homeTabs(tab) {
+  const mine = clubState.mine || [];
+  if (!mine.length) return '';
+  return `<div class="pv-tabs" role="tablist">
+    <button class="${tab === 'mine' ? 'on' : ''}" data-action="home-tab" data-v="mine">Mes matchs</button>
+    ${mine.map((c) => `<button class="${tab === c.id ? 'on' : ''}" data-action="home-tab" data-v="${esc(c.id)}">${clubLogo(c.hb_name, 'xs')}${esc(c.name)}</button>`).join('')}
+  </div>`;
+}
+
+function clubPlannedSection(clubId) {
+  const club = pvClub(clubId);
+  if (!club) return '';
+  pvLoad(clubId);
+  if (!pv.cal) {
+    return pv.error
+      ? `<div class="empty"><b>Calendrier indisponible</b>${esc(pv.error)}<br><button class="btn outline" data-action="pv-reload" style="margin-top:10px">Réessayer</button></div>`
+      : '<div class="empty">Chargement du calendrier hockey.be…</div>';
+  }
+  const prefs = pvPrefs(clubId);
+  const list = pvList(club, prefs);
+  const thisWeek = Cal.weekOf(new Date().toLocaleDateString('sv-SE'));
+  const weeks = [...new Set([thisWeek, ...list.map((m) => Cal.weekOf(m.date))])].sort().slice(0, 12);
+  if (!weeks.includes(ui.pvWeek)) ui.pvWeek = weeks.find((w) => list.some((m) => Cal.weekOf(m.date) === w)) || weeks[0];
+  const visible = list.filter((m) => Cal.weekOf(m.date) === ui.pvWeek);
+  const nTeams = prefs.teams ? prefs.teams.length : 0;
+  let lastDay = '';
+  const rows = visible.map((m) => {
+    const head = m.date !== lastDay ? `${lastDay ? '</div>' : ''}<div class="pv-day">${esc(Cal.dayLabel(m.date))}</div><div class="pv-list">` : '';
+    lastDay = m.date;
+    const w = pvWho(m.key);
+    return `${head}<a class="pv-row" href="#/prevu/${encodeURIComponent(clubId)}/${encodeURIComponent(m.key)}">
+        <span class="pv-time num">${esc(m.time || '–')}</span>
+        <span class="pv-main">
+          <span class="pv-team"><span class="pv-lg">${logoImg(m.logoA, 'logo sm')}</span>${esc(m.a)}</span>
+          <span class="pv-team"><span class="pv-lg">${logoImg(m.logoB, 'logo sm')}</span>${esc(m.b)}</span>
+          <small>${esc(m.pool.replace(/ (Indoor|Outdoor)/, '').replace(/ - /g, ' · '))}${m.venue ? ' · ' + esc(Cal.shortVenue(m.venue)) : ''}${m.home ? '' : ' <span class="pv-away">déplacement</span>'}</small>
+          <span class="pv-who ${w.cls}">${esc(w.text)}</span>
+        </span>
+      </a>`;
+  }).join('') + (lastDay ? '</div>' : '');
+  const updated = pv.cal.generated ? new Date(pv.cal.generated).toLocaleString('fr-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  return `
+    <div class="fchips weeks">${weeks.map((w) => `<button class="fchip ${ui.pvWeek === w ? 'on' : ''}" data-action="pv-week" data-v="${w}">${esc(Cal.weekLabel(w))}</button>`).join('')}</div>
+    <div class="pv-tools">
+      <button class="pv-chip ${prefs.away ? '' : 'on'}" data-action="pv-away" data-v="0">Domicile</button>
+      <button class="pv-chip ${prefs.away ? 'on' : ''}" data-action="pv-away" data-v="1">+ Déplacements</button>
+      <span style="flex:1"></span>
+      <a class="pv-chip ${nTeams ? 'on' : ''}" href="#/equipes/${encodeURIComponent(clubId)}">${nTeams ? `Mes équipes · ${nTeams}` : 'Toutes les équipes'} ›</a>
+    </div>
+    ${rows || `<div class="empty" style="padding:30px 0">Aucun match ${ui.pvWeek === thisWeek ? 'cette semaine' : 'cette semaine-là'}${prefs.away ? '' : ' à domicile'}.</div>`}
+    <div class="hint" style="text-align:center">Calendrier hockey.be${updated ? ` · mis à jour ${esc(updated)}` : ''}</div>`;
+}
+
+function pvFind(key) {
+  return (pv.cal?.matches || []).find((m) => m.key === key) || null;
+}
+const pvLabel = (m) => ({ a: m.a, b: m.b, date: m.date, time: m.time, pool: m.pool, venue: m.venue, logoA: m.logoA, logoB: m.logoB, format: m.format, key: m.key });
+const pvMyMatch = (key) => matches.find((x) => x.info?.planKey === key) || null;
+const initials = (n) => (n || '?').split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
+
+function plannedView(clubId, key) {
+  const club = pvClub(clubId);
+  pvLoad(clubId);
+  const back = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/">‹ ${esc(club?.name || 'Matchs')}</a></div><h1>Match prévu</h1><div class="side right"></div></div>`;
+  const m = pvFind(key);
+  if (!m) return `${back}<div class="empty">${pv.cal ? 'Ce match n\'est plus dans le calendrier hockey.be (déplacé ou joué).' : 'Chargement…'}</div>`;
+  const u = pv.umps[key] || [];
+  const me = u.some((x) => x.me);
+  const others = u.filter((x) => !x.me);
+  const mine = pvMyMatch(key);
+  const slots = [...u.map((x) => `<div class="pv-slot"><span class="av">${esc(initials(x.name))}</span><div><b>${esc(x.me ? x.name + ' (toi)' : x.name)}</b><span class="hint">${x.guest ? 'arbitre invité · ' : ''}depuis le ${new Date(x.created_at).toLocaleDateString('fr-BE', { day: 'numeric', month: 'numeric' })}</span></div></div>`),
+    ...Array.from({ length: Math.max(0, 2 - u.length) }, () => '<div class="pv-slot"><span class="av free">+</span><span class="hint">Place libre</span></div>')].join('');
+  let actions = '';
+  if (me) {
+    actions = `${mine ? `<a class="btn primary block" href="#/match/${encodeURIComponent(mine.id)}">Ouvrir mon match</a>` : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
+      ${u.length < 2 ? '<a class="btn outline block" href="#/invitation/' + encodeURIComponent(clubId) + '/' + encodeURIComponent(key) + '">Inviter l\'arbitre de l\'autre club</a>' : ''}
+      ${pv.confirm === key
+        ? '<button class="btn danger block" data-action="pv-release">Confirmer : me retirer de ce match</button><span class="hint">Tu ne seras plus noté sur ce match. Ton match dans « Mes matchs » reste sur ce téléphone.</span>'
+        : '<button class="btn block" data-action="pv-release-ask">Me retirer</button>'}`;
+  } else if (u.length >= 2) {
+    actions = '<button class="btn block" disabled>Complet : deux arbitres</button>';
+  } else {
+    actions = `<button class="btn primary block" data-action="pv-claim">${others.length ? 'Arbitrer avec ' + esc(others[0].name) : 'Arbitrer ce match'}</button>
+      <span class="hint">Le match s'ouvre dans « Nouveau match », déjà rempli (équipes, couleurs, format). L'arbitrage à deux sur le même match arrive à l'étape 3.</span>`;
+  }
+  return `${back}
+    <div class="pv-card">
+      <div class="pv-vs"><div>${logoImg(m.logoA, 'logo lg')}<b>${esc(m.a)}</b></div><b class="pv-dash">–</b><div>${logoImg(m.logoB, 'logo lg')}<b>${esc(m.b)}</b></div></div>
+      <div>
+        <div class="pv-kv"><span>Quand</span><b>${esc(Cal.dayLabel(m.date))} · ${esc(m.time || '–')}</b></div>
+        <div class="pv-kv"><span>Poule</span><b>${esc(m.pool.replace(/ - /g, ' · '))}</b></div>
+        ${m.venue ? `<div class="pv-kv"><span>Lieu</span><b>${esc(m.venue)}</b></div>` : ''}
+        <div class="pv-kv"><span>Format proposé</span><b>${esc((m.indoor ? 'Indoor ' : 'Outdoor ') + M.FORMATS[m.format].label)}</b></div>
+      </div>
+      <div class="section-title" style="margin:0">Arbitres</div>
+      ${slots}
+      ${actions}
+    </div>`;
+}
+
+function teamsView(clubId) {
+  const club = pvClub(clubId);
+  pvLoad(clubId);
+  const head = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/">‹ Matchs</a></div><h1>Mes équipes</h1><div class="side right"></div></div>`;
+  if (!club || !pv.cal) return `${head}<div class="empty">Chargement…</div>`;
+  const prefs = pvPrefs(clubId);
+  const codes = [...new Set(pvList(club, prefs, true).flatMap((m) => m.teams))];
+  const groups = {};
+  for (const c of codes) (groups[Cal.teamGroup(c)] ||= []).push(c);
+  const sel = prefs.teams;
+  const visibleGroup = (g) => prefs.small || !Cal.SMALL_GROUPS.includes(g) || groups[g].some((c) => sel?.includes(c));
+  const show = Cal.GROUP_ORDER.filter((g) => groups[g] && visibleGroup(g));
+  const hiddenSmall = Cal.GROUP_ORDER.some((g) => groups[g] && !visibleGroup(g));
+  return `${head}
+    <div class="seg"><button class="${sel ? 'on' : ''}" data-action="pv-teams-mode" data-v="mine">Mes équipes</button><button class="${sel ? '' : 'on'}" data-action="pv-teams-mode" data-v="all">Toutes</button></div>
+    <span class="hint">${sel ? 'Touche les équipes que tu arbitres. Gardé sur ce téléphone.' : 'Tous les matchs du club sont affichés. Choisis « Mes équipes » pour n\'en garder que quelques-unes.'}</span>
+    ${show.map((g) => `<div class="section-title">${esc(g)}</div><div class="pv-teams">${groups[g].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true })).map((c) => `<button class="${sel?.includes(c) ? 'on' : ''}" data-action="pv-team" data-v="${esc(c)}" ${sel ? '' : 'disabled'}>${esc(c)}</button>`).join('')}</div>`).join('')}
+    ${hiddenSmall ? '<span class="hint">U7 à U11 masqués (petit format). <button class="linkbtn" data-action="pv-small">Afficher</button></span>' : ''}`;
+}
+
+function inviteUrl(code) {
+  return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}index.html#/rejoindre/${code}`;
+}
+const fmtCode = (c) => c ? c.slice(0, 3) + '-' + c.slice(3) : '';
+
+function inviteView(clubId, key) {
+  const m = pvFind(key);
+  pvLoad(clubId);
+  const head = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/prevu/${encodeURIComponent(clubId)}/${encodeURIComponent(key)}">‹ Match</a></div><h1>Inviter un arbitre</h1><div class="side right"></div></div>`;
+  if (!m) return `${head}<div class="empty">Chargement…</div>`;
+  const inv = pv.invite;
+  if (!inv || inv.key !== key) {
+    pv.invite = { key, code: null, error: null, off: false };
+    Sync.invite(clubId, key, pvLabel(m), m.date).then((code) => { if (pv.invite?.key === key) pv.invite.code = code; render(); })
+      .catch((e) => { if (pv.invite?.key === key) pv.invite.error = e.message; render(); });
+  }
+  const i = pv.invite;
+  return `${head}
+    <div class="pv-card">
+      <b style="text-align:center">${esc(m.a)} – ${esc(m.b)}</b>
+      <span class="hint" style="text-align:center;margin-top:-8px">${esc(Cal.dayLabel(m.date))} · ${esc(m.time || '')}</span>
+      ${i.error ? `<div class="warn">${esc(i.error)}</div>` : i.off ? '<div class="warn">Invitation désactivée.</div>' : !i.code ? '<div class="empty">Création de l\'invitation…</div>' : `
+        <div class="pv-qr">${qrSvg(inviteUrl(i.code))}</div>
+        <div class="code-box" style="justify-content:center;gap:14px"><b>${esc(fmtCode(i.code))}</b><button class="linkbtn" data-action="pv-invite-share">Partager le lien</button></div>
+        <span class="hint">L'arbitre de l'autre club scanne ce code avec l'appareil photo. Il crée un compte gratuit (sans code club) et ne voit que <b>ce match</b>. L'invitation expire le lendemain du match à 6 h.</span>
+        <button class="btn block" data-action="pv-invite-off">Désactiver l'invitation</button>`}
+    </div>`;
+}
+
+function joinView(code) {
+  const head = '<div class="topbar"><div class="side"><a class="linkbtn" href="#/">‹ Matchs</a></div><h1>Rejoindre un match</h1><div class="side right"></div></div>';
+  if (!pv.join || pv.join.code !== code) {
+    pv.join = { code, info: undefined };
+    Sync.inviteInfo(code).then((info) => { if (pv.join?.code === code) pv.join.info = info || null; render(); })
+      .catch(() => { if (pv.join?.code === code) pv.join.info = null; render(); });
+  }
+  const j = pv.join;
+  if (j.info === undefined) return `${head}<div class="empty">Vérification de l'invitation…</div>`;
+  if (!j.info) return `${head}<div class="empty"><b>Invitation expirée ou désactivée</b>Demande à l'arbitre de te montrer un nouveau QR code.</div>`;
+  const l = j.info.label || {};
+  const user = Sync.state.user;
+  return `${head}
+    <div class="pv-card">
+      <span class="hint">${esc(j.info.by)} (${esc(j.info.club)}) t'invite à arbitrer :</span>
+      <div class="pv-vs"><div>${logoImg(l.logoA, 'logo lg')}<b>${esc(l.a)}</b></div><b class="pv-dash">–</b><div>${logoImg(l.logoB, 'logo lg')}<b>${esc(l.b)}</b></div></div>
+      <div class="pv-kv"><span>Quand</span><b>${l.date ? esc(Cal.dayLabel(l.date)) : ''} · ${esc(l.time || '')}${l.venue ? ' · ' + esc(Cal.shortVenue(l.venue)) : ''}</b></div>
+    </div>
+    ${user ? `
+      <div class="pv-card"><span class="hint">Connecté en tant que ${esc(clubState.name || user.email)}</span>
+        <button class="btn primary block" data-action="pv-join">Rejoindre ce match</button></div>`
+    : `
+      <div class="pv-card">
+        <b>${ui.joinLogin ? 'Connecte-toi' : 'Crée ton compte gratuit'}</b>
+        ${ui.joinLogin ? '' : '<label class="hint" for="j-name">Nom affiché</label><input class="input" id="j-name" maxlength="40" placeholder="ex. Pierre S." autocomplete="name">'}
+        <label class="hint" for="j-email">E-mail</label><input class="input" id="j-email" type="email" autocomplete="email" inputmode="email">
+        <label class="hint" for="j-pass">Mot de passe${ui.joinLogin ? '' : ' (8 caractères minimum)'}</label><input class="input" id="j-pass" type="password" autocomplete="${ui.joinLogin ? 'current-password' : 'new-password'}">
+        <button class="btn primary block" data-action="pv-join-${ui.joinLogin ? 'in' : 'up'}">${ui.joinLogin ? 'Se connecter et rejoindre' : 'Créer mon compte et rejoindre'}</button>
+        <span class="hint" id="j-msg" role="status"></span>
+        <span class="hint" style="text-align:center">${ui.joinLogin ? 'Pas encore de compte ? <button class="linkbtn" data-action="pv-join-mode">En créer un</button>' : 'Déjà un compte ? <button class="linkbtn" data-action="pv-join-mode">Se connecter</button>'}</span>
+      </div>
+      <span class="hint">Tu n'as pas besoin de code club. Tu ne vois que ce match et ceux où on t'invite.</span>`}`;
+}
+
+/// Remplit « Nouveau match » à partir d'un match du calendrier (bouton du calendrier, match prévu, invitation).
+function prefillDraft(it, link = null) {
+  if (!ui.draft || ui.draft.editId) ui.draft = freshDraft();
+  const dr = ui.draft;
+  dr.teamAName = it.a;
+  dr.teamBName = it.b;
+  dr.format = M.FORMATS[it.format] ? it.format : dr.format;
+  dr.yellowDefaultSeconds = M.FORMATS[dr.format].yellow;
+  dr.info = { date: it.date, time: it.time, pool: it.pool, venue: it.venue, logoA: it.logoA, logoB: it.logoB, source: 'hockey.be', ...(link || {}) };
+  dr.colors = null; // couleurs automatiques d'après les logos des clubs
+  dr.touched = { A: false, B: false };
+  applyRoster('A');
+  applyRoster('B');
+  return ['A', 'B'].filter((k) => dr.rosterFrom?.[k]).length;
+}
+function openPrefilled(it, link) {
+  const reused = prefillDraft(it, link);
+  go('#/new');
+  toast(`Format proposé : ${M.FORMATS[ui.draft.format].label}. Vérifie-le.${reused ? ` Composition reprise pour ${reused} équipe${reused > 1 ? 's' : ''}.` : ''}`);
+}
+
+async function pvAcceptAndOpen(code) {
+  const label = await Sync.inviteAccept(code);
+  try { localStorage.removeItem('hmmt.invite'); } catch { /* rien */ }
+  const existing = pvMyMatch(label.key);
+  if (existing) { go('#/match/' + encodeURIComponent(existing.id)); return; }
+  openPrefilled(label, { planKey: label.key, invite: code });
+}
+
+async function pvJoinSubmit(mode) {
+  const msg = document.getElementById('j-msg');
+  const email = (document.getElementById('j-email')?.value || '').trim();
+  const pass = document.getElementById('j-pass')?.value || '';
+  const name = (document.getElementById('j-name')?.value || '').trim();
+  const code = pv.join?.code;
+  msg.style.color = '';
+  if (!email.includes('@') || !pass) { msg.textContent = 'Indique ton e-mail et ton mot de passe.'; return; }
+  if (mode === 'up' && pass.length < 8) { msg.textContent = 'Le mot de passe doit contenir au moins 8 caractères.'; return; }
+  if (mode === 'up' && !name) { msg.textContent = 'Indique ton nom affiché (vu par les arbitres du match).'; return; }
+  msg.textContent = mode === 'in' ? 'Connexion…' : 'Création du compte…';
+  try {
+    try { localStorage.setItem('hmmt.invite', code); } catch { /* rien */ }
+    if (mode === 'in') await Sync.signIn(email, pass);
+    else {
+      const needsConfirm = await Sync.signUp(email, pass, '', name, code);
+      if (needsConfirm) {
+        msg.style.color = 'var(--green-dark)';
+        msg.textContent = "Compte créé. Ouvre l'e-mail de confirmation, clique sur le lien, puis reviens ici et connecte-toi : le match s'ouvrira.";
+        ui.joinLogin = true;
+        return;
+      }
+    }
+    await pvAcceptAndOpen(code);
+  } catch (err) {
+    msg.style.color = 'var(--red-text)';
+    msg.textContent = err.message;
+  }
+}
+
+/// Après une connexion : une invitation attendait (compte confirmé par e-mail) -> retour à l'écran de l'invitation.
+function pvPendingInvite() {
+  let code = null;
+  try { code = localStorage.getItem('hmmt.invite'); } catch { /* rien */ }
+  if (code && Sync.state.user && ui.route.view !== 'join') go('#/rejoindre/' + code);
 }
 
 function accountView() {
@@ -1651,7 +1980,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 66;
+const APP_VERSION = 67;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -1725,6 +2054,7 @@ function refreshSyncUi() {
   } else if (ui.route.view === 'home') {
     const el = document.getElementById('home-sync');
     if (el) el.innerHTML = homeSyncNote();
+    loadClubs(); // compte connu après le premier affichage : onglets des clubs
   } else if (ui.route.view === 'account') {
     // Ne pas effacer un champ en cours de saisie
     const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -2799,20 +3129,69 @@ const actions = {
   'cal-pick': (d) => {
     const it = ui.sheet.visible[Number(d.i)];
     if (!it) return;
-    const dr = ui.draft;
-    dr.teamAName = it.a;
-    dr.teamBName = it.b;
-    dr.format = it.format;
-    dr.yellowDefaultSeconds = M.FORMATS[it.format].yellow;
-    dr.info = { date: it.date, time: it.time, pool: it.pool, venue: it.venue, logoA: it.logoA, logoB: it.logoB, source: 'hockey.be' };
-    dr.colors = null; // couleurs automatiques d'après les logos des clubs
-    dr.touched = { A: false, B: false };
-    applyRoster('A');
-    applyRoster('B');
+    const reused = prefillDraft(it);
     ui.sheet = null;
     render();
-    const reused = ['A', 'B'].filter((k) => dr.rosterFrom?.[k]).length;
     toast(`Format proposé : ${M.FORMATS[it.format].label}. Vérifie-le.${reused ? ` Composition reprise pour ${reused} équipe${reused > 1 ? 's' : ''}.` : ''}`);
+  },
+  // Étape 2 : matchs prévus du club
+  'home-tab': (d) => {
+    try { localStorage.setItem('hmmt.hometab', d.v); } catch { /* rien */ }
+    ui.homeEdit = false;
+    render(); window.scrollTo(0, 0);
+  },
+  'pv-reload': () => { pvLoad(homeTab(), true); render(); },
+  'pv-week': (d) => { ui.pvWeek = d.v; render(); },
+  'pv-away': (d) => { const id = homeTab(); const p = pvPrefs(id); p.away = d.v === '1'; pvSavePrefs(id, p); render(); },
+  'pv-teams-mode': (d) => {
+    const id = ui.route.club; const p = pvPrefs(id);
+    p.teams = d.v === 'mine' ? (p.teams || []) : null;
+    pvSavePrefs(id, p); render();
+  },
+  'pv-team': (d) => {
+    const id = ui.route.club; const p = pvPrefs(id);
+    const t = new Set(p.teams || []);
+    if (t.has(d.v)) t.delete(d.v); else t.add(d.v);
+    p.teams = [...t]; pvSavePrefs(id, p); render();
+  },
+  'pv-small': () => { const id = ui.route.club; const p = pvPrefs(id); p.small = true; pvSavePrefs(id, p); render(); },
+  'pv-claim': async () => {
+    const { club, key } = ui.route;
+    const m = pvFind(key);
+    if (!m) return;
+    try {
+      await Sync.claimPlanned(club, key);
+    } catch (e) { toast(e.message); pvLoad(club, true); return; }
+    pvLoad(club, true);
+    openPrefilled(m, { planKey: key, clubId: club });
+  },
+  'pv-prepare': () => {
+    const { club, key } = ui.route;
+    const m = pvFind(key);
+    if (m) openPrefilled(m, { planKey: key, clubId: club });
+  },
+  'pv-release-ask': () => { pv.confirm = ui.route.key; render(); },
+  'pv-release': async () => {
+    const { club, key } = ui.route;
+    pv.confirm = null;
+    try { await Sync.releasePlanned(club, key); toast('Tu n\'es plus noté sur ce match'); } catch (e) { toast(e.message); }
+    pvLoad(club, true); render();
+  },
+  'pv-invite-share': async () => {
+    const url = inviteUrl(pv.invite?.code || '');
+    try {
+      if (navigator.share) await navigator.share({ title: 'Arbitrer avec moi', url });
+      else { await navigator.clipboard.writeText(url); toast('Lien copié'); }
+    } catch { /* partage annulé */ }
+  },
+  'pv-invite-off': async () => {
+    try { await Sync.inviteOff(pv.invite.code); pv.invite.off = true; render(); } catch (e) { toast(e.message); }
+  },
+  'pv-join-mode': () => { ui.joinLogin = !ui.joinLogin; render(); },
+  'pv-join-up': () => pvJoinSubmit('up'),
+  'pv-join-in': () => pvJoinSubmit('in'),
+  'pv-join': async () => {
+    try { await pvAcceptAndOpen(pv.join.code); } catch (e) { toast(e.message); }
   },
   'set-halftime': (d) => {
     ui.draft.halftimeSeconds = Number(d.v);

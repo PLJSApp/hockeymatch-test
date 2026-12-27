@@ -1122,7 +1122,7 @@ export function publicSnapshot(m, opts = {}) {
     pcEnd: showPC ? (opts.pcEnd ?? null) : null,
     countdown: !!opts.countdown,
     colors: m.colors || null,
-    info: m.info ? { date: m.info.date, time: m.info.time, pool: m.info.pool, venue: m.info.venue, logoA: m.info.logoA, logoB: m.info.logoB } : null,
+    info: m.info ? { date: m.info.date, time: m.info.time, pool: m.info.pool, venue: m.info.venue, logoA: m.info.logoA, logoB: m.info.logoB, planKey: m.info.planKey || null, clubId: m.info.clubId || null } : null,
     events: m.events
       .filter((e) => isValidEvent(e) && allowed.has(e.type))
       .map((e) => ({ ...e, note: null, staffName: null, origin: showPC ? (e.origin || null) : null })),

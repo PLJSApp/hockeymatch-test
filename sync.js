@@ -116,12 +116,12 @@ export async function signIn(email, password) {
 
 /// Retourne true si un e-mail de confirmation a été envoyé (compte pas encore actif).
 /// Le code du club est vérifié par Supabase (crochet « Before User Created ») : sans le bon code, pas de compte.
-export async function signUp(email, password, clubCode, displayName = '') {
+export async function signUp(email, password, clubCode, displayName = '', inviteCode = '') {
   if (!sb) throw new Error('Synchronisation indisponible');
   const { data, error } = await sb.auth.signUp({
     email: email.trim(),
     password,
-    options: { emailRedirectTo: appBaseUrl(), data: { club_code: (clubCode || '').trim(), display_name: (displayName || '').trim().slice(0, 40) } },
+    options: { emailRedirectTo: appBaseUrl(), data: { club_code: (clubCode || '').trim(), display_name: (displayName || '').trim().slice(0, 40), ...(inviteCode ? { invite_code: inviteCode } : {}) } },
   });
   if (error) throw new Error(frenchError(error));
   return !data.session;
@@ -423,3 +423,12 @@ export const clubSetRole = (id, user, role) => rpc('hmm_club_role', { p_club: id
 export const clubRemove = (id, user) => rpc('hmm_club_retirer', { p_club: id, p_user: user });
 export const allClubs = () => rpc('hmm_tous_clubs');
 export const createClub = (name, hb, code, adminEmail) => rpc('hmm_creer_club', { p_name: name, p_hb_name: hb, p_code: code, p_admin_email: adminEmail });
+
+// Étape 2 : matchs prévus du club et invitation d'un arbitre extérieur (27/12/2026)
+export const plannedUmpires = (club) => rpc('hmm_prevus_arbitres', { p_club: club });
+export const claimPlanned = (club, key) => rpc('hmm_prendre', { p_club: club, p_key: key });
+export const releasePlanned = (club, key) => rpc('hmm_lacher', { p_club: club, p_key: key });
+export const invite = (club, key, label, date) => rpc('hmm_inviter', { p_club: club, p_key: key, p_label: label, p_date: date });
+export const inviteOff = (code) => rpc('hmm_invitation_desactiver', { p_code: code });
+export const inviteInfo = (code) => rpc('hmm_invitation', { p_code: code });
+export const inviteAccept = (code) => rpc('hmm_invitation_accepter', { p_code: code });
