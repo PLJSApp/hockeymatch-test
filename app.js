@@ -81,8 +81,12 @@ function save() {
 }
 
 /// Enregistre une modification d'un match : sur le téléphone, puis en ligne (si connecté).
+const clockSeen = new Map(); // étape 3 : dernier état du chrono vu par match, pour dater le dernier geste
 function commit(m) {
   m.updatedAt = Date.now();
+  const sig = M.clockSig(m);
+  if (clockSeen.has(m.id) && clockSeen.get(m.id) !== sig) { m.clockAt = Date.now(); m.clockBy = Sync.state.user?.id || null; }
+  clockSeen.set(m.id, sig);
   save();
   Sync.matchChanged(m);
 }
@@ -1490,7 +1494,7 @@ function clubsView() {
 // MARK: - Matchs prévus du club (étape 2, 27/12/2026)
 // Calendrier hockey.be (robot Pronos) filtré sur le club ; qui arbitre quoi est enregistré dans Supabase.
 
-const pv = { cal: null, loading: false, error: null, umps: {}, umpsFor: null, umpsAt: 0, confirm: null, invite: null, join: null };
+const pv = { cal: null, loading: false, error: null, umps: {}, links: {}, umpsFor: null, umpsAt: 0, confirm: null, invite: null, join: null };
 
 function pvPrefs(clubId) {
   try { return { away: false, teams: null, small: false, ...JSON.parse(localStorage.getItem('hmmt.prevus.' + clubId) || '{}') }; } catch { return { away: false, teams: null, small: false }; }
@@ -1519,6 +1523,10 @@ function pvLoad(clubId, force = false) {
       for (const r of rows || []) (by[r.plan_key] ||= []).push(r);
       pv.umps = by; pvRerender();
     }).catch(() => { /* hors ligne : on garde la dernière liste */ });
+    // Étape 3 : match déjà créé par un arbitre pour chaque match prévu
+    Sync.plannedMatches(clubId).then((rows) => {
+      pv.links = Object.fromEntries((rows || []).map((r) => [r.plan_key, r])); pvRerender();
+    }).catch(() => { /* fonction pas encore installée ou hors ligne */ });
   }
 }
 function pvRerender() {
@@ -1616,8 +1624,14 @@ function plannedView(clubId, key) {
   const slots = [...u.map((x) => `<div class="pv-slot"><span class="av">${esc(initials(x.name))}</span><div><b>${esc(x.me ? x.name + ' (toi)' : x.name)}</b><span class="hint">${x.guest ? 'arbitre invité · ' : ''}depuis le ${new Date(x.created_at).toLocaleDateString('fr-BE', { day: 'numeric', month: 'numeric' })}</span></div></div>`),
     ...Array.from({ length: Math.max(0, 2 - u.length) }, () => '<div class="pv-slot"><span class="av free">+</span><span class="hint">Place libre</span></div>')].join('');
   let actions = '';
+  const link = pv.links[key];
+  const otherMatch = link && link.owner_id !== Sync.state.user?.id && !mine ? link : null;
+  const ready = otherMatch ? `<div class="pv-ready">✓ Match déjà créé par ${esc(otherMatch.owner_name)}</div>` : '';
   if (me) {
-    actions = `${mine ? `<a class="btn primary block" href="#/match/${encodeURIComponent(mine.id)}">Ouvrir mon match</a>` : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
+    actions = `${ready}${mine ? `<a class="btn primary block" href="#/match/${encodeURIComponent(mine.id)}">Ouvrir mon match</a>`
+      : otherMatch ? `<button class="btn primary block" data-action="pv-duo-join">Rejoindre le match de ${esc(otherMatch.owner_name)}</button>
+        <span class="hint">Tu arbitres le même match : buts, cartes, PC et chrono partagés en direct. Les noms des joueurs restent sur chaque téléphone.</span>`
+      : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
       ${u.length < 2 ? '<a class="btn outline block" href="#/invitation/' + encodeURIComponent(clubId) + '/' + encodeURIComponent(key) + '">Inviter l\'arbitre de l\'autre club</a>' : ''}
       ${pv.confirm === key
         ? '<button class="btn danger block" data-action="pv-release">Confirmer : me retirer de ce match</button><span class="hint">Tu ne seras plus noté sur ce match. Ton match dans « Mes matchs » reste sur ce téléphone.</span>'
@@ -1625,8 +1639,11 @@ function plannedView(clubId, key) {
   } else if (u.length >= 2) {
     actions = '<button class="btn block" disabled>Complet : deux arbitres</button>';
   } else {
-    actions = `<button class="btn primary block" data-action="pv-claim">${others.length ? 'Arbitrer avec ' + esc(others[0].name) : 'Arbitrer ce match'}</button>
-      <span class="hint">Le match s'ouvre dans « Nouveau match », déjà rempli (équipes, couleurs, format). L'arbitrage à deux sur le même match arrive à l'étape 3.</span>`;
+    actions = otherMatch
+      ? `${ready}<button class="btn primary block" data-action="pv-claim">Rejoindre le match de ${esc(otherMatch.owner_name)}</button>
+        <span class="hint">Tu arbitres le même match : buts, cartes, PC et chrono partagés en direct. Les noms des joueurs restent sur chaque téléphone.</span>`
+      : `<button class="btn primary block" data-action="pv-claim">${others.length ? 'Arbitrer avec ' + esc(others[0].name) : 'Arbitrer ce match'}</button>
+        <span class="hint">Le match s'ouvre dans « Nouveau match », déjà rempli (équipes, couleurs, format). Le 2e arbitre pourra le rejoindre.</span>`;
   }
   return `${back}
     <div class="pv-card">
@@ -1752,7 +1769,19 @@ async function pvAcceptAndOpen(code) {
   try { localStorage.removeItem('hmmt.invite'); } catch { /* rien */ }
   const existing = pvMyMatch(label.key);
   if (existing) { go('#/match/' + encodeURIComponent(existing.id)); return; }
-  openPrefilled(label, { planKey: label.key, invite: code });
+  // Étape 3 : on rejoint le match de l'arbitre qui invite ; s'il ne l'a pas encore créé, on prépare le sien
+  if (label.club) {
+    try { const id = await Sync.duoJoin(label.club, label.key); go('#/match/' + encodeURIComponent(id)); return; } catch { /* pas encore créé */ }
+  }
+  openPrefilled(label, { planKey: label.key, clubId: label.club || null, invite: code });
+}
+
+async function pvDuoJoin(club, key) {
+  try {
+    const id = await Sync.duoJoin(club, key);
+    toast('Match rejoint : vous êtes à deux');
+    go('#/match/' + encodeURIComponent(id));
+  } catch (e) { toast(e.message); }
 }
 
 async function pvJoinSubmit(mode) {
@@ -1980,7 +2009,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 67;
+const APP_VERSION = 68;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -2091,6 +2120,7 @@ function liveView(m) {
         <button class="iconbtn" data-action="share-match" aria-label="Partager le match">${ICON.share}</button>
       </div>
     </div>
+    <div id="duo-bar">${duoBar(m)}</div>
 
     ${M.isOnBreak(m) ? breakBlock(m) : `<div class="lv-clock">
       <div class="lv-clock-top"><span class="lv-period">${M.periodLabel(m)}</span><span class="lv-sub">${esc(sub)}</span></div>
@@ -2124,6 +2154,20 @@ function liveView(m) {
     </div>
     ${ui.locked ? lockBar() : ''}
   `;
+}
+
+// Étape 3 : bandeau « À deux avec Marc D. » (rien quand l'arbitre est seul)
+function duoBar(m) {
+  if (!Sync.isDuo(m) || Sync.duo.matchId !== m.id || !Sync.duo.partners.length) return '';
+  const p = Sync.duo.partners[0];
+  const name = Sync.duoName(p.id) || p.name || "l'autre arbitre";
+  const on = Sync.duo.online.has(p.id) && Sync.state.online;
+  const seen = Sync.duo.lastSeen?.[p.id];
+  const ago = seen ? Math.max(1, Math.round((Date.now() - seen) / 1000)) : null;
+  const status = !Sync.state.online ? 'Tu es hors ligne · tu continues seul, tout sera fusionné au retour du réseau'
+    : on ? 'connecté · chrono partagé'
+      : ago ? `${name} hors ligne depuis ${ago < 60 ? ago + ' s' : Math.round(ago / 60) + ' min'} · tu continues seul` : `${name} pas encore connecté`;
+  return `<div class="duo ${on ? '' : 'off'}"><span class="duo-av">${esc(initials(name))}</span><span><b>À deux avec ${esc(name)}</b><small>● ${esc(status)}</small></span></div>`;
 }
 
 function teamColumn(m, key) {
@@ -2283,6 +2327,7 @@ function enterLive() {
   ui.tickTimer = setInterval(tick, 250);
   keepScreenOn();
   if (m.share?.enabled) Sync.openLive(m.share.token);
+  if (Sync.isDuo(m)) Sync.openDuo(m.id);
   tick();
 }
 
@@ -2297,6 +2342,7 @@ function leaveLive() {
     if (m?.share?.enabled) Sync.matchChanged(m, { dataChanged: false });
   }
   Sync.closeLive();
+  Sync.closeDuo();
 }
 
 // MARK: - Feuilles (sheets)
@@ -2370,7 +2416,9 @@ function timelineSheetBody(m) {
     } else {
       text = esc(M.eventTitle(e));
     }
-    const cell = `<span class="ev ${side === 'B' ? 'rt' : ''}">${mark}${text ? `<span class="what">${text}</span>` : ''}</span>`;
+    const other = e.by && e.by !== Sync.state.user?.id ? Sync.duoName(e.by) : null;
+    const by = other ? `<span class="by" title="Saisi par ${esc(other)}">${esc(initials(other))}</span>` : '';
+    const cell = `<span class="ev ${side === 'B' ? 'rt' : ''}">${mark}${text || by ? `<span class="what">${text}${by}</span>` : ''}</span>`;
     // Corrections (15/12/2026) : toucher une ligne ouvre la fenêtre de correction (ou « Rétablir » si annulée)
     const editable = M.EDITABLE_TYPES.includes(e.type);
     const attrs = editable ? ` data-action="ev-open" data-id="${esc(e.id)}" role="button"` : '';
@@ -2552,7 +2600,11 @@ function reportSheetBody(m) {
 
 function renderSheet() {
   const s = ui.sheet;
-  if (!s) { sheetRoot.innerHTML = ''; return; }
+  if (!s) {
+    sheetRoot.innerHTML = '';
+    if (ui.dirtyLive && ui.route.view === 'live') { ui.dirtyLive = false; render(); }
+    return;
+  }
   const m = currentMatch();
   let body = '';
 
@@ -2625,6 +2677,23 @@ function renderSheet() {
           <div class="hint">Elles continuent en ${next} avec leur temps restant.</div>` : ''}
         <button class="btn primary block" style="height:48px" data-action="next-period-confirm">Terminer ${M.periodLabel(m)}</button>
         <button class="btn block" data-action="close-sheet">Continuer ${M.periodLabel(m)}</button>`;
+      break;
+    }
+
+    case 'dup': {
+      const e = m.events.find((x) => x.id === s.dupId);
+      const name = Sync.duoName(e?.by) || "l'autre arbitre";
+      const ago = Math.max(1, Math.abs(M.runningGameSeconds(m) - (e?.runningGameSeconds || 0)));
+      const what = { goal: 'un but', penaltyCorner: 'un PC', stroke: 'un stroke' }[s.type] || 'cet événement';
+      const label = { goal: 'BUT', penaltyCorner: 'PC', stroke: 'STROKE' }[s.type] || '';
+      const team = s.team === 'A' ? m.teamA : m.teamB;
+      const num = e?.playerId ? ' · ' + M.playerNumberLabel(m, e.teamId, e.playerId) : '';
+      body = `
+        <h2 style="padding-top:12px">Même ${s.type === 'goal' ? 'but' : s.type === 'stroke' ? 'stroke' : 'PC'} ?</h2>
+        <p class="hint" style="font-size:15px">${esc(name)} vient d'enregistrer ${what} pour ${esc(team.name)} (${ago} s de jeu d'écart).</p>
+        <div class="dupcard"><span class="bigb" style="color:${Colors.teamColor(m, s.team)}">${label}</span><div><b>${esc(team.name)}${esc(num)}</b><div class="hint">${esc(M.eventTimeLabel(m, e))} · saisi par ${esc(name)}</div></div></div>
+        <button class="btn primary block" style="height:48px" data-action="dup-same">C'est le même (ne rien ajouter)</button>
+        <button class="btn block" data-action="dup-new">Non, c'en est un autre</button>`;
       break;
     }
 
@@ -3163,8 +3232,11 @@ const actions = {
       await Sync.claimPlanned(club, key);
     } catch (e) { toast(e.message); pvLoad(club, true); return; }
     pvLoad(club, true);
+    const link = pv.links[key];
+    if (link && link.owner_id !== Sync.state.user?.id) { await pvDuoJoin(club, key); return; }
     openPrefilled(m, { planKey: key, clubId: club });
   },
+  'pv-duo-join': () => pvDuoJoin(ui.route.club, ui.route.key),
   'pv-prepare': () => {
     const { club, key } = ui.route;
     const m = pvFind(key);
@@ -3343,6 +3415,10 @@ const actions = {
   'goal': (d) => {
     const m = currentMatch();
     const team = d.team === 'A' ? m.teamA : m.teamB;
+    if (!d.force && Sync.isDuo(m)) {
+      const dup = M.recentSameByOther(m, 'goal', team.id);
+      if (dup) { ui.sheet = { kind: 'dup', dupId: dup.id, action: 'goal', team: d.team, type: 'goal' }; renderSheet(); return; }
+    }
     const e = M.addEvent(m, 'goal', { teamId: team.id });
     // But sur PC / sur stroke : deviné, corrigeable d'une touche dans la feuille du buteur
     const origin = M.guessGoalOrigin(m, e, !!(ui.pcEnd && ui.pcEnd > Date.now() && ui.pcTeam === team.name));
@@ -3417,6 +3493,10 @@ const actions = {
   'team-direct': (d) => {
     const m = currentMatch();
     const team = d.team === 'A' ? m.teamA : m.teamB;
+    if (!d.force && Sync.isDuo(m)) {
+      const dup = M.recentSameByOther(m, d.type, team.id);
+      if (dup) { ui.sheet = { kind: 'dup', dupId: dup.id, action: 'team-direct', team: d.team, type: d.type }; renderSheet(); return; }
+    }
     const ev = M.addEvent(m, d.type, { teamId: team.id });
     if (d.type === 'penaltyCorner') {
       ui.pcEnd = Date.now() + M.pcSeconds(m) * 1000;
@@ -3502,12 +3582,18 @@ const actions = {
 
   // Annulation
   'undo-ask': () => {
-    ui.sheet = { kind: 'confirm', title: 'Annuler le dernier événement ?', confirmLabel: "Annuler l'événement", action: 'undo-confirm' };
+    ui.sheet = { kind: 'confirm', title: Sync.isDuo(currentMatch()) ? 'Annuler ton dernier événement ?' : 'Annuler le dernier événement ?', confirmLabel: "Annuler l'événement", action: 'undo-confirm' };
     renderSheet();
+  },
+  'dup-same': () => { ui.sheet = null; renderSheet(); toast('Rien ajouté'); },
+  'dup-new': () => {
+    const s = ui.sheet;
+    ui.sheet = null;
+    actions[s.action]({ team: s.team, type: s.type, force: true });
   },
   'undo-confirm': () => {
     const m = currentMatch();
-    const e = M.undoLastEvent(m);
+    const e = M.undoLastEvent(m, Sync.isDuo(m));
     if (e) M.logEventChange(e, 'voided');
     commit(m);
     ui.sheet = null;
@@ -3817,7 +3903,23 @@ Sync.init({
     // Matchs reçus d'un autre appareil : on rafraîchit sans fermer une feuille ouverte
     if (ui.route.view === 'home') render();
     else if (ui.route.view === 'live' && !currentMatch()) go('#/');
+    else if (ui.route.view === 'live') {
+      // Étape 3 : changement de l'autre arbitre ; on ne redessine pas sous un champ en cours de saisie
+      const typing = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+      const m = currentMatch();
+      clockSeen.set(m.id, M.clockSig(m));
+      // Feuille ouverte (buteur, carton…) : on ne la reconstruit pas sous le doigt ; l'écran sera redessiné à sa fermeture
+      if (typing || ui.sheet) { ui.dirtyLive = true; updateLiveDynamic(m, Date.now()); } else render();
+    }
   },
+  onDuoNotice: (msg) => { if (ui.route.view === 'live') toast(msg); },
+  getMyName: () => clubState.name || '',
+});
+Sync.onChange(() => {
+  M.setActor(Sync.state.user?.id);
+  const el = document.getElementById('duo-bar');
+  const m = currentMatch();
+  if (el && m) el.innerHTML = duoBar(m);
 });
 
 onRoute();

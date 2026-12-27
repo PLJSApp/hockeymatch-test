@@ -635,8 +635,14 @@ export function nextPeriodLabel(m) {
 
 // MARK: - Événements
 
+// Étape 3 (27/12/2026) : qui a saisi l'événement (compte connecté), pour l'arbitrage à deux
+let actor = null;
+export function setActor(id) { actor = id || null; }
+export function currentActor() { return actor; }
+
 export function makeEvent(m, type, opts = {}, now = Date.now()) {
   return {
+    ...(actor ? { by: actor } : {}),
     id: uuid(),
     type,
     teamId: opts.teamId ?? null,
@@ -678,10 +684,13 @@ export function sortedEventsNewestFirst(m) {
 }
 
 /// Annule le dernier événement valide (hors début de période). Retourne l'événement annulé.
-export function undoLastEvent(m) {
-  const last = sortedEventsNewestFirst(m).find((e) => isValidEvent(e) && e.type !== 'periodStart');
+/// À deux (étape 3) : onlyMine = n'annule que ce que cet arbitre a saisi.
+export function undoLastEvent(m, onlyMine = false) {
+  const mine = (e) => !onlyMine || (e.by ? e.by === actor : !m.duoGuest);
+  const last = sortedEventsNewestFirst(m).find((e) => isValidEvent(e) && e.type !== 'periodStart' && mine(e));
   if (!last) return null;
   last.voidedByEventId = uuid();
+  last.voidedAt = Date.now();
   return last;
 }
 
@@ -1149,4 +1158,72 @@ export function matchFromSnapshot(s) {
     info: s.info || null,
     colors: s.colors || null,
   };
+}
+
+// MARK: - Arbitrage à deux (étape 3, 27/12/2026)
+// Fusion de deux versions d'un même match, à partir de la dernière version commune (base) :
+// - événements : réunis par identifiant ; si les deux ont changé le même, le plus récent gagne ;
+// - chrono : bloc entier, le dernier geste (clockAt) gagne ;
+// - le reste (équipes, numéros, format…) : champ par champ, celui qui a changé gagne.
+export const CLOCK_KEYS = ['clockPeriodIndex', 'clockAccumulatedSeconds', 'clockIsRunning', 'clockStartedAt', 'periodSkips', 'breakAfter', 'breakEndsAt'];
+const LOCAL_KEYS = new Set(['duoGuest', 'duoRev', 'duo']); // propres à ce téléphone, jamais envoyés
+export function clockSig(m) {
+  return JSON.stringify(CLOCK_KEYS.map((k) => m?.[k] ?? null));
+}
+const J = (v) => JSON.stringify(v ?? null);
+const evStamp = (e) => Math.max(e.voidedAt || 0, ...(e.history || []).map((h) => h.at || 0), 0);
+
+export function mergeDuo(local, remote, base) {
+  if (!remote) return local;
+  if (!local) return remote;
+  base = base || {};
+  const out = { ...local };
+  const skip = new Set(['events', 'clockAt', 'clockBy', 'updatedAt', ...CLOCK_KEYS, ...LOCAL_KEYS]);
+  const keys = new Set([...Object.keys(local), ...Object.keys(remote), ...Object.keys(base)]);
+  for (const k of keys) {
+    if (skip.has(k)) continue;
+    const lv = J(local[k]); const rv = J(remote[k]); const bv = J(base[k]);
+    if (lv === rv) continue;
+    if (lv === bv || (rv !== bv && (remote.updatedAt || 0) > (local.updatedAt || 0))) {
+      if (remote[k] === undefined) delete out[k]; else out[k] = remote[k];
+    }
+  }
+  const lc = clockSig(local); const rc = clockSig(remote); const bc = clockSig(base);
+  if (lc !== rc && (lc === bc || (rc !== bc && (remote.clockAt || 0) > (local.clockAt || 0)))) {
+    for (const k of [...CLOCK_KEYS, 'clockAt', 'clockBy']) out[k] = remote[k] ?? null;
+  }
+  const byId = (list) => new Map((list || []).map((e) => [e.id, e]));
+  const L = byId(local.events); const R = byId(remote.events); const B = byId(base.events);
+  const events = [];
+  for (const e of local.events || []) {
+    const r = R.get(e.id);
+    if (!r || J(e) === J(r)) { events.push(e); continue; }
+    const b = B.get(e.id);
+    const lch = J(e) !== J(b); const rch = J(r) !== J(b);
+    events.push(!lch ? r : !rch ? e : (evStamp(r) > evStamp(e) ? r : e));
+  }
+  for (const r of remote.events || []) if (!L.has(r.id)) events.push(r);
+  out.events = events;
+  out.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
+  return out;
+}
+
+/// Version envoyée à l'autre arbitre : sans noms, sans champs propres au téléphone, heures converties en heure du serveur.
+export function toWire(m, offset = 0) {
+  const d = withoutNames(m);
+  for (const k of LOCAL_KEYS) delete d[k];
+  for (const k of ['clockStartedAt', 'breakEndsAt', 'clockAt']) if (d[k] != null) d[k] = d[k] + offset;
+  return d;
+}
+export function fromWire(d, offset = 0) {
+  const m = { ...d };
+  for (const k of ['clockStartedAt', 'breakEndsAt', 'clockAt']) if (m[k] != null) m[k] = m[k] - offset;
+  return m;
+}
+
+/// Même événement saisi par l'autre arbitre il y a quelques secondes ? (doublon probable)
+export function recentSameByOther(m, type, teamId, now = Date.now(), windowSec = 10) {
+  const t = runningGameSeconds(m, now);
+  return sortedEventsNewestFirst(m).find((e) => isValidEvent(e) && e.type === type && e.teamId === teamId
+    && e.by && e.by !== actor && Math.abs(e.runningGameSeconds - t) <= windowSec) || null;
 }

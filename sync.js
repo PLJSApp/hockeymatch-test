@@ -166,6 +166,7 @@ export function matchChanged(m, { dataChanged = true } = {}) {
     saveIds();
   }
   if (m.share && live?.token === m.share.token) broadcast(m);
+  if (dataChanged && isDuo(m)) duoBroadcast(m);
   schedulePush(dataChanged ? 800 : 300);
   emit();
 }
@@ -193,7 +194,10 @@ export async function push() {
     const matches = hooks.getMatches();
     const ids = [...dirty];
     // Un match de plus de 12 mois n'est plus envoyé (il est effacé en ligne par la tâche de nuit)
-    const toSend = ids.map((id) => matches.find((m) => m.id === id)).filter((m) => m && !M.isExpired(m));
+    const all = ids.map((id) => matches.find((m) => m.id === id)).filter((m) => m && !M.isExpired(m));
+    // Étape 3 : les matchs prévus du club partent par le chemin « à deux » (fusion, jamais d'écrasement)
+    for (const m of all.filter(isDuo)) await duoPush(m.id);
+    const toSend = all.filter((m) => !isDuo(m));
     const sentVersion = new Map(toSend.map((m) => [m.id, m.updatedAt || 0]));
 
     if (toSend.length) {
@@ -207,7 +211,11 @@ export async function push() {
       if (m.share?.token) await pushShare(m);
     }
 
-    const delIds = [...deleted];
+    const delIds = [...deleted].filter((id) => !guestIds.has(id));
+    for (const id of [...deleted].filter((id) => guestIds.has(id))) {
+      await sb.rpc('hmm_duo_quitter', { p_match: id }); // match d'un autre : on le quitte, il reste chez lui
+      deleted.delete(id); guestIds.delete(id); saveGuests();
+    }
     if (delIds.length) {
       const rows = delIds.map((id) => ({ id, data: {}, deleted: true, updated_at: new Date().toISOString() }));
       const { error } = await sb.from('matches').upsert(rows);
@@ -219,6 +227,7 @@ export async function push() {
     // On ne retire que ce qui a été envoyé (une modification arrivée pendant l'envoi reste en file)
     ids.forEach((id) => {
       const m = hooks.getMatches().find((x) => x.id === id);
+      if (m && isDuo(m)) { if (duoSent.get(id) === (m.updatedAt || 0)) dirty.delete(id); return; }
       if (!m || M.isExpired(m) || (m.updatedAt || 0) === sentVersion.get(id)) dirty.delete(id);
     });
     delIds.forEach((id) => deleted.delete(id));
@@ -289,8 +298,9 @@ export async function adminFixDelete(id) {
 /// Récupère les matchs du compte et les fusionne avec ceux du téléphone.
 export async function pull() {
   if (!sb || !state.user || !navigator.onLine) return;
-  const { data, error } = await sb.from('matches').select('id, data, deleted');
+  const { data, error } = await sb.from('matches').select('id, data, deleted, rev');
   if (error) throw error;
+  await duoPull();
 
   const list = [...hooks.getMatches()];
   const remoteIds = new Set();
@@ -305,6 +315,7 @@ export async function pull() {
       continue;
     }
     if (M.isExpired(row.data)) continue; // plus de 12 mois : pas récupéré
+    if (row.data?.info?.planKey) { duoRev.set(row.id, row.rev); if (applyRemote(row.id, row.data, { silent: true })) changed = true; continue; }
     if (i < 0) { list.push(row.data); changed = true; }
     else if (!dirty.has(row.id) && (row.data.updatedAt || 0) > (list[i].updatedAt || 0)) {
       list[i] = M.restoreNames(row.data, list[i]); // la version en ligne n'a pas les noms
@@ -432,3 +443,217 @@ export const invite = (club, key, label, date) => rpc('hmm_inviter', { p_club: c
 export const inviteOff = (code) => rpc('hmm_invitation_desactiver', { p_code: code });
 export const inviteInfo = (code) => rpc('hmm_invitation', { p_code: code });
 export const inviteAccept = (code) => rpc('hmm_invitation_accepter', { p_code: code });
+
+// MARK: - Arbitrage à deux (étape 3, 27/12/2026)
+// Un match prévu du club (info.planKey) peut être tenu par deux arbitres. Chaque téléphone garde sa copie ;
+// les changements partent en direct (canal Realtime « duo-<match> ») et en ligne (version numérotée, jamais écrasée).
+const DUO_BASE = 'hmmt.duobase.';
+const GUEST_KEY = 'hmmt.duoguest.v1';
+const duoRev = new Map();
+const duoSent = new Map();
+const guestIds = new Set(loadIds(GUEST_KEY));
+let srvOffset = 0;
+let offsetAt = 0;
+export const duo = { matchId: null, channel: null, joined: false, partners: [], names: {}, online: new Set() };
+function saveGuests() { try { localStorage.setItem(GUEST_KEY, JSON.stringify([...guestIds])); } catch { /* rien */ } }
+
+export const isDuo = (m) => !!(m?.info?.planKey && sb && state.user);
+export const isGuestMatch = (id) => guestIds.has(id);
+export const duoName = (id) => duo.names[id] || null;
+
+async function syncOffset(force = false) {
+  if (!force && Date.now() - offsetAt < 10 * 60 * 1000) return;
+  try {
+    const t0 = Date.now();
+    const { data } = await sb.rpc('hmm_now');
+    const t1 = Date.now();
+    if (data) { srvOffset = Number(data) - (t0 + t1) / 2; offsetAt = t1; }
+  } catch { /* on garde l'ancien décalage */ }
+}
+function baseOf(id) { try { return JSON.parse(localStorage.getItem(DUO_BASE + id)) || null; } catch { return null; } }
+function setBase(id, d) { try { localStorage.setItem(DUO_BASE + id, JSON.stringify(d)); } catch { /* rien */ } }
+
+/// Fusionne une version reçue (format en ligne) dans la copie du téléphone. Retourne true si quelque chose a changé.
+function applyRemote(id, wire, { silent = false, guest = null } = {}) {
+  if (!wire || !wire.teamA) return false;
+  const remote = M.fromWire(wire, srvOffset);
+  const list = hooks.getMatches();
+  const i = list.findIndex((m) => m.id === id);
+  if (guest === true) { guestIds.add(id); saveGuests(); }
+  if (i < 0) {
+    list.push({ ...remote, id });
+    hooks.setMatches(list);
+    setBase(id, remote);
+    return true;
+  }
+  const local = list[i];
+  const merged = M.restoreNames(M.mergeDuo(M.withoutNames(local), remote, baseOf(id)), local);
+  setBase(id, remote);
+  if (JSON.stringify(merged) === JSON.stringify(local)) return false;
+  if (!silent) noticeChanges(local, merged);
+  list[i] = merged;
+  hooks.setMatches(list);
+  // Notre version contient encore des choses que l'autre n'a pas : elle repartira
+  if (JSON.stringify(M.toWire(merged, 0)) !== JSON.stringify(M.toWire(remote, 0))) { dirty.add(id); saveIds(); schedulePush(400); }
+  return true;
+}
+
+/// Message court quand l'autre arbitre touche au chrono ou saisit un but.
+function noticeChanges(before, after) {
+  const who = (id) => duo.names[id] || 'l\'autre arbitre';
+  if (M.clockSig(before) !== M.clockSig(after) && after.clockBy && after.clockBy !== state.user?.id) {
+    let msg = 'Chrono ajusté';
+    if (after.clockPeriodIndex > before.clockPeriodIndex) msg = `${M.periodLabel(after)} lancée`;
+    else if (after.clockIsRunning && !before.clockIsRunning) msg = 'Chrono lancé';
+    else if (!after.clockIsRunning && before.clockIsRunning) msg = 'Chrono arrêté';
+    hooks.onDuoNotice?.(`${msg} par ${who(after.clockBy)}`);
+    return;
+  }
+  const known = new Set((before.events || []).map((e) => e.id));
+  const fresh = (after.events || []).filter((e) => !known.has(e.id) && e.by && e.by !== state.user?.id && M.isValidEvent(e));
+  const goal = fresh.find((e) => e.type === 'goal');
+  if (goal) hooks.onDuoNotice?.(`But ${M.teamName(after, goal.teamId)} saisi par ${who(goal.by)}`);
+}
+
+async function duoPush(id) {
+  await syncOffset();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const m = hooks.getMatches().find((x) => x.id === id);
+    if (!m) return;
+    if (!duoRev.has(id)) {
+      const { data, error } = await sb.rpc('hmm_duo_lire', { p_match: id });
+      if (!error && data?.data?.teamA) { applyRemote(id, data.data); duoRev.set(id, data.rev); hooks.persist(); hooks.onRemoteChange(); continue; }
+      duoRev.set(id, 0);
+    }
+    const wire = M.toWire(m, srvOffset);
+    const version = m.updatedAt || 0;
+    const { data: rev, error } = await sb.rpc('hmm_duo_ecrire', { p_match: id, p_data: wire, p_rev: duoRev.get(id) });
+    if (!error) {
+      duoRev.set(id, rev);
+      duoSent.set(id, version);
+      setBase(id, M.fromWire(wire, srvOffset));
+      duoBroadcast(m); // l'autre arbitre reçoit tout de suite ce qui a été fait (utile après une coupure)
+      if (guestIds.has(id) && m.share?.enabled && m.share.token) {
+        await sb.rpc('hmm_duo_partage', { p_token: m.share.token, p_snapshot: M.publicSnapshot(m, { pcEnd: hooks.getPcEnd(m.id), countdown: hooks.getCountdown() }) });
+      }
+      return;
+    }
+    if (!/conflit/.test(error.message || '')) throw error;
+    const { data: cur, error: e2 } = await sb.rpc('hmm_duo_lire', { p_match: id });
+    if (e2) throw e2;
+    applyRemote(id, cur.data);
+    duoRev.set(id, cur.rev);
+    hooks.persist();
+    hooks.onRemoteChange();
+  }
+}
+
+/// Matchs des autres que j'ai rejoints (retrouvés sur un nouveau téléphone, mis à jour sinon)
+async function duoPull() {
+  const { data, error } = await sb.rpc('hmm_duo_mes_matchs');
+  if (error) return;
+  let changed = false;
+  const list = hooks.getMatches();
+  for (const row of data || []) {
+    if (row.deleted) {
+      const i = list.findIndex((m) => m.id === row.id);
+      if (i >= 0) { list.splice(i, 1); hooks.setMatches(list); changed = true; }
+      continue;
+    }
+    duoRev.set(row.id, row.rev);
+    if (applyRemote(row.id, row.data, { silent: true, guest: true })) changed = true;
+  }
+  if (changed) { hooks.persist(); hooks.onRemoteChange(); }
+}
+
+/// Rejoindre le match déjà créé par l'autre arbitre. Retourne l'identifiant du match.
+export async function duoJoin(club, key) {
+  await syncOffset(true);
+  const res = await rpc('hmm_duo_rejoindre', { p_club: club, p_key: key });
+  duoRev.set(res.id, res.rev);
+  applyRemote(res.id, res.data, { silent: true, guest: true });
+  hooks.persist();
+  hooks.onRemoteChange();
+  return res.id;
+}
+export const plannedMatches = (club) => rpc('hmm_prevus_matchs', { p_club: club });
+
+// Direct entre les deux arbitres
+export async function openDuo(matchId) {
+  if (!sb || !state.user) return;
+  if (duo.matchId === matchId && duo.channel) return;
+  closeDuo();
+  duo.matchId = matchId;
+  syncOffset(true);
+  sb.rpc('hmm_duo_lire', { p_match: matchId }).then(({ data, error }) => {
+    if (error || !data || duo.matchId !== matchId) return;
+    duo.partners = (data.umpires || []).filter((u) => u.id !== state.user?.id);
+    for (const u of data.umpires || []) duo.names[u.id] = u.name;
+    if (data.data?.teamA && applyRemote(matchId, data.data, { silent: true })) { hooks.persist(); hooks.onRemoteChange(); }
+    duoRev.set(matchId, data.rev);
+    emit();
+  });
+  const me = state.user.id;
+  const channel = sb.channel('duo-' + matchId, { config: { broadcast: { self: false }, presence: { key: me } } });
+  duo.channel = channel;
+  channel.on('broadcast', { event: 'm' }, ({ payload }) => {
+    if (!payload?.data || duo.matchId !== matchId) return;
+    if (payload.name) duo.names[payload.by] = payload.name;
+    if (applyRemote(matchId, payload.data)) { hooks.persist(); hooks.onRemoteChange(); }
+  });
+  channel.on('presence', { event: 'sync' }, () => {
+    const st = channel.presenceState();
+    duo.online = new Set(Object.keys(st).filter((k) => k !== me));
+    for (const [k, metas] of Object.entries(st)) if (metas[0]?.name) duo.names[k] = metas[0].name;
+    if ([...duo.online].some((k) => !duo.partners.some((p) => p.id === k))) {
+      duo.partners = [...duo.partners, ...[...duo.online].filter((k) => !duo.partners.some((p) => p.id === k)).map((k) => ({ id: k, name: duo.names[k] }))];
+    }
+    // Arbitre arrivé après l'ouverture : on relit la liste en ligne pour avoir son nom
+    if ([...duo.online].some((k) => !duo.names[k])) refreshDuoNames(matchId);
+    duo.lastSeen = { ...(duo.lastSeen || {}) };
+    for (const p of duo.partners) if (duo.online.has(p.id)) duo.lastSeen[p.id] = Date.now();
+    emit();
+  });
+  channel.subscribe(async (status) => {
+    if (duo.channel !== channel) return;
+    duo.joined = status === 'SUBSCRIBED';
+    emit();
+    if (duo.joined) {
+      await channel.track({ name: hooks.getMyName?.() || '' });
+      const m = hooks.getMatches().find((x) => x.id === matchId);
+      if (m) duoBroadcast(m);
+    }
+  });
+}
+// Filet de sécurité : relire la version en ligne toutes les 15 s (si le direct a raté un message)
+setInterval(async () => {
+  const id = duo.matchId;
+  if (!id || !sb || !state.user || !navigator.onLine || pushing) return;
+  try {
+    const { data, error } = await sb.rpc('hmm_duo_lire', { p_match: id });
+    if (error || !data?.data?.teamA || duo.matchId !== id || data.rev === duoRev.get(id)) return;
+    duoRev.set(id, data.rev);
+    if (applyRemote(id, data.data)) { hooks.persist(); hooks.onRemoteChange(); }
+  } catch { /* réessai au prochain passage */ }
+}, 15000);
+
+async function refreshDuoNames(matchId) {
+  try {
+    const { data, error } = await sb.rpc('hmm_duo_lire', { p_match: matchId });
+    if (error || !data || duo.matchId !== matchId) return;
+    for (const u of data.umpires || []) duo.names[u.id] = u.name;
+    duo.partners = (data.umpires || []).filter((u) => u.id !== state.user?.id);
+    emit();
+    hooks.onRemoteChange();
+  } catch { /* rien */ }
+}
+
+export function closeDuo() {
+  if (duo.channel) { try { sb.removeChannel(duo.channel); } catch { /* déjà fermé */ } }
+  duo.channel = null; duo.matchId = null; duo.joined = false; duo.partners = []; duo.online = new Set();
+  emit();
+}
+function duoBroadcast(m) {
+  if (!duo.channel || !duo.joined || duo.matchId !== m.id) return;
+  Promise.resolve(duo.channel.send({ type: 'broadcast', event: 'm', payload: { by: state.user?.id, name: hooks.getMyName?.() || '', data: M.toWire(m, srvOffset) } })).catch(() => {});
+}
