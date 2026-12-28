@@ -199,6 +199,8 @@ function parseRoute() {
   if (h.startsWith('#/edit/')) return { view: 'new', editId: decodeURIComponent(h.slice(7)) };
   if (h === '#/compte') return { view: 'account' };
   if (h === '#/admin') return { view: 'admin' };
+  if (h === '#/administration') return { view: 'administration' };
+  if (h === '#/admins') return { view: 'admins' };
   if (h === '#/clubs') return { view: 'clubs' };
   if (h.startsWith('#/club/')) return { view: 'club', id: decodeURIComponent(h.slice(7)) };
   // Étape 2 (27/12/2026) : matchs prévus du club, équipes suivies, invitation QR
@@ -434,6 +436,8 @@ function render() {
   else if (ui.route.view === 'new') app.innerHTML = newMatchView();
   else if (ui.route.view === 'account') app.innerHTML = accountView();
   else if (ui.route.view === 'admin') app.innerHTML = adminView();
+  else if (ui.route.view === 'administration') app.innerHTML = adminHubView();
+  else if (ui.route.view === 'admins') app.innerHTML = adminsView();
   else if (ui.route.view === 'club') app.innerHTML = clubView(ui.route.id);
   else if (ui.route.view === 'clubs') app.innerHTML = clubsView();
   else if (ui.route.view === 'planned') app.innerHTML = plannedView(ui.route.club, ui.route.key);
@@ -1012,7 +1016,7 @@ function checkAdmin() {
   adminState.ok = false;
   adminState.rows = adminState.list = null;
   if (!uid) return;
-  Sync.isAdmin().then((ok) => { adminState.ok = ok; if (ok && ui.route.view === 'account') render(); });
+  Sync.isAdmin().then((ok) => { adminState.ok = ok; if (ok && ['account', 'administration', 'admins'].includes(ui.route.view)) render(); });
 }
 async function loadAdmin() {
   adminState.loading = true; adminState.error = '';
@@ -1401,16 +1405,16 @@ function loadClubs(force = false) {
 function clubsSection() {
   loadClubs();
   const mine = clubState.mine;
-  const rows = mine === null ? '<div class="clubrow"><span class="hint">Chargement…</span></div>'
-    : mine.length ? mine.map((c) => `<a class="clubrow" href="#/club/${encodeURIComponent(c.id)}">${clubLogo(c.hb_name)}<div class="mm"><b>${esc(c.name)}</b>
-        <small>${c.members} arbitre${c.members > 1 ? 's' : ''}${c.role === 'admin' ? ' · tu es admin du club' : ' · arbitre'}</small></div><span class="chev">›</span></a>`).join('')
-      : '<div class="clubrow"><span class="hint">Tu ne fais encore partie d\'aucun club.</span></div>';
+  const rows = mine === null ? '<div class="rw"><span class="hint">Chargement…</span></div>'
+    : mine.length ? mine.map((c) => `<a class="rw" href="#/club/${encodeURIComponent(c.id)}">${clubLogo(c.hb_name)}<span class="tx"><b>${esc(c.name)}</b>
+        <small>${c.members} arbitre${c.members > 1 ? 's' : ''}${c.role === 'admin' ? ' · tu es admin du club' : ' · arbitre'}</small></span><span class="chev" aria-hidden="true">›</span></a>`).join('')
+      : '<div class="rw"><span class="hint">Tu ne fais encore partie d\'aucun club.</span></div>';
   return `<div class="section-title">Mes clubs</div>
-    <div class="club-list">${rows}</div>
+    <div class="grp">${rows}
     ${clubState.join
-      ? `<div class="panel"><label class="hint" for="club-join-code">Code du club à rejoindre</label>
+      ? `<div class="rw-edit"><label class="hint" for="club-join-code">Code du club à rejoindre</label>
           <div class="club-inline"><input class="input" id="club-join-code" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn primary" data-action="club-join">Rejoindre</button></div></div>`
-      : '<button class="btn block outline" data-action="club-join-open">+ Rejoindre un autre club avec son code</button>'}`;
+      : '<button class="rw add" data-action="club-join-open"><span class="tx">+ Rejoindre un club avec son code</span></button>'}</div>`;
 }
 function clubCodePreview() {
   const p = clubState.codePreview;
@@ -1462,7 +1466,7 @@ function clubView(id) {
     <button class="btn block" data-action="club-leave">Quitter ce club</button>`;
 }
 function clubsView() {
-  const top = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/compte">${ICON.back} Compte</a></div><h1>Tous les clubs</h1><div class="side right"></div></div>`;
+  const top = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/administration">${ICON.back} Administration</a></div><h1>Tous les clubs</h1><div class="side right"></div></div>`;
   if (!adminState.ok) return top + '<div class="panel"><span class="hint">Réservé à l\'admin général.</span></div>';
   if (clubState.all === null) {
     clubState.all = [];
@@ -1869,7 +1873,50 @@ function duoDiag() {
     ...mine.map((x) => `Match ${x.id.slice(0, 6)} · ${esc(x.teamA.name)} – ${esc(x.teamB.name)} · rev ${inf.rev[x.id] ?? '?'}${inf.guests.includes(x.id) ? ' · rejoint' : ''}`),
     ...d.log,
   ];
-  return `<details class="panel"><summary class="hint"><b>Diagnostic à deux (test)</b></summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">${rows.join('\n')}</pre></details>`;
+  return `<details class="diag"><summary class="hint">Diagnostic (test)</summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">${rows.join('\n')}</pre></details>`;
+}
+
+// Compte et administration réorganisés (28/12/2026)
+function acInitials(n) {
+  return String(n || '?').replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+}
+/// Ligne cliquable façon Réglages : attrs = 'href="…"' (lien) ou 'data-action="…"' (bouton)
+function acRow(attrs, title, sub = '', val = '', icon = '') {
+  const tag = attrs.startsWith('href') ? 'a' : 'button';
+  return `<${tag} class="rw" ${attrs}>${icon}<span class="tx">${title}${sub ? `<small>${sub}</small>` : ''}</span>${val ? `<span class="val">${val}</span>` : ''}<span class="chev" aria-hidden="true">›</span></${tag}>`;
+}
+const adminsState = { list: null, error: '', loading: false };
+function adminHubView() {
+  checkAdmin();
+  const head = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/compte">${ICON.back} Compte</a></div><h1>Administration</h1><div class="side right"></div></div>`;
+  if (!adminState.ok) return `${head}<div class="empty">Réservé aux administrateurs généraux.</div>`;
+  if (!adminState.list && !adminState.loading && !adminState.error) loadAdmin();
+  const A = adminState;
+  const nConf = A.list ? A.list.filter((x) => x.season === A.season && x.conflict).length : null;
+  return `${head}
+    <span class="hint" style="padding:0 4px">Réservé aux administrateurs généraux de HockeyMatch.</span>
+    <div class="grp">
+      ${acRow('data-action="admin-open"', 'Stats des arbitres', 'Matchs, cartons, buts · export Excel', '', '<span class="ic" style="background:#17663E">▤</span>')}
+      ${acRow('data-action="admin-conf-open"', 'Matchs à vérifier', 'Doublons à départager', nConf === null ? '…' : String(nConf), '<span class="ic" style="background:#C93A33">⚑</span>')}
+      ${acRow('href="#/clubs"', 'Clubs', 'Créer un club, codes, admins des clubs', '', '<span class="ic" style="background:#1D4F91">◎</span>')}
+      ${acRow('href="#/admins"', 'Admins généraux', 'Lecture seule · se gère dans Supabase', adminsState.list ? String(adminsState.list.length) : '', '<span class="ic" style="background:#6B4FA3">★</span>')}
+    </div>`;
+}
+function adminsView() {
+  checkAdmin();
+  const head = `<div class="topbar"><div class="side"><a class="linkbtn" href="#/administration">${ICON.back} Admin</a></div><h1>Admins généraux</h1><div class="side right"></div></div>`;
+  if (!adminState.ok) return `${head}<div class="empty">Réservé aux administrateurs généraux.</div>`;
+  if (!adminsState.list && !adminsState.loading && !adminsState.error) {
+    adminsState.loading = true;
+    Sync.adminsList().then((l) => { adminsState.list = l || []; }).catch((e) => { adminsState.error = /function|schema cache|not find/i.test(e.message) ? 'La liste n\'est pas encore installée : lance admins-liste.sql dans Supabase.' : e.message; })
+      .finally(() => { adminsState.loading = false; if (['admins', 'administration'].includes(ui.route.view)) render(); });
+  }
+  const rows = adminsState.error ? `<div class="rw-err">${esc(adminsState.error)}</div>`
+    : !adminsState.list ? '<div class="rw"><span class="hint">Chargement…</span></div>'
+      : adminsState.list.map((a) => `<div class="rw"><span class="me-av sm">${esc(acInitials(a.name || a.email))}</span><span class="tx">${esc(a.name || a.email)}<small>${esc(a.email)}${a.since ? ' · depuis le ' + new Date(a.since).toLocaleDateString('fr-BE') : ''}</small></span></div>`).join('');
+  return `${head}
+    <div class="grp">${rows}</div>
+    <span class="hint" style="padding:0 4px">Un admin général voit les stats de tous les arbitres et peut corriger les matchs${' et créer des clubs'}. Pour en nommer ou en retirer un, passe par le SQL Editor de Supabase (table hmm_admins). Garde cette liste très courte.</span>`;
 }
 
 function accountView() {
@@ -1890,32 +1937,30 @@ function accountView() {
       ${ui.anonLogout
         ? '<button class="btn danger block" data-action="logout">Confirmer : terminer l\'accès invité</button><span class="hint">Tu ne pourras plus ouvrir le match partagé. Pour revenir, il faudra rescanner le QR code de l\'arbitre.</span>'
         : '<button class="btn block" data-action="anon-logout-ask">Terminer l\'accès invité</button>'}
-      <div class="hint" style="padding:0 4px">Tu arbitres souvent ? Crée un compte avec ton e-mail (déconnecte-toi d'abord) pour retrouver tes matchs sur un autre téléphone.</div>
-      ${duoDiag()}`;
+      <div class="hint" style="padding:0 4px">Tu arbitres souvent ? Crée un compte avec ton e-mail (déconnecte-toi d'abord) pour retrouver tes matchs sur un autre téléphone.</div>`;
   } else if (s.user) {
-    let status = 'Tout est synchronisé.';
-    if (!s.online) status = `Hors ligne. ${pending} modification(s) en attente d'envoi.`;
+    // Compte réorganisé (28/12/2026) : groupes de lignes ; l'administration a sa propre page
+    let status = 'Tout est synchronisé';
+    if (!s.online) status = `Hors ligne · ${pending} modification(s) en attente`;
     else if (s.syncing) status = 'Synchronisation en cours…';
-    else if (pending) status = `${pending} modification(s) en attente d'envoi.`;
+    else if (pending) status = `${pending} modification(s) en attente d'envoi`;
+    const who = clubState.name || s.user.email;
     body = `
-      <div class="panel">
-        <span class="hint">Connecté en tant que</span>
-        <b>${esc(clubState.name || s.user.email)}</b>
-        <span class="hint">${clubState.name ? esc(s.user.email) + ' · ' : ''}${esc(status)}</span>
+      <div class="grp">
+        <div class="me"><span class="me-av">${esc(acInitials(who))}</span>
+          <div class="me-tx"><b>${esc(who)}</b>${clubState.name ? `<small>${esc(s.user.email)}</small>` : ''}<small class="st ${!s.online || pending ? 'warn' : 'ok'}">● ${esc(status)}</small></div>
+          <button class="linkbtn me-sync" data-action="sync-now">Synchroniser</button></div>
+        ${s.lastError ? `<div class="rw-err">${esc(s.lastError)}</div>` : ''}
         ${clubState.editName
-          ? `<div class="club-inline"><input class="input" id="club-myname" maxlength="40" value="${esc(clubState.name || '')}" placeholder="ex. Pierre S."><button class="btn primary" data-action="club-name-save">OK</button></div>
-             <span class="hint">Ce nom est vu par les arbitres de tes clubs, à la place de ton e-mail.</span>`
-          : '<button class="linkbtn" style="align-self:flex-start" data-action="club-name-edit">Changer mon nom affiché</button>'}
-        ${s.lastError ? `<span class="hint" style="color:var(--red-text)">${esc(s.lastError)}</span>` : ''}
+          ? `<div class="rw-edit"><span class="hint">Nom affiché, vu par les arbitres de tes clubs à la place de ton e-mail</span>
+              <div class="club-inline"><input class="input" id="club-myname" maxlength="40" value="${esc(clubState.name || '')}" placeholder="ex. Pierre S."><button class="btn primary" data-action="club-name-save">OK</button></div></div>`
+          : acRow('data-action="club-name-edit"', 'Mon nom affiché', 'Vu par les arbitres de tes clubs', esc(clubState.name || '–'))}
+        ${acRow('data-action="ask-password"', 'Mot de passe')}
       </div>
       ${clubsSection()}
-      <button class="btn primary block" data-action="sync-now">Synchroniser maintenant</button>
-      <button class="btn block" data-action="ask-password">Changer mon mot de passe</button>
-      <button class="btn block" data-action="logout">Se déconnecter</button>
-      ${adminState.ok ? '<button class="btn block outline" data-action="admin-open">Administration · stats de tous les arbitres</button>' : ''}
-      ${adminState.ok ? '<a class="btn block outline" href="#/clubs">Administration générale · tous les clubs</a>' : ''}
-      <div class="hint" style="padding:0 4px">Tes matchs sont sauvegardés en ligne et retrouvés sur un autre téléphone en te connectant avec le même compte.</div>
-      ${duoDiag()}`;
+      ${adminState.ok ? `<div class="section-title">Administration</div>
+      <div class="grp">${acRow('href="#/administration"', 'Administration générale', 'Stats des arbitres, matchs à vérifier, clubs, admins', '', '<span class="ic" style="background:#1D4F91">★</span>')}</div>` : ''}
+      <div class="hint" style="padding:0 4px">Tes matchs sont sauvegardés en ligne et retrouvés sur un autre téléphone en te connectant avec le même compte.</div>`;
   } else {
     body = `
       <div class="panel">
@@ -1955,24 +2000,17 @@ function accountView() {
       </button>
     </div>
     <div class="hint" style="padding:0 4px">Les parents voient le chrono de la même façon que toi. Les temps de la timeline et du rapport restent en temps écoulé.</div>
-    <div class="section-title">Aide</div>
-    <div class="panel" style="padding:0;gap:0">
-      <a class="toggle-row" href="aide.html">
-        <span>Mode d'emploi<small class="hint" style="display:block;font-weight:500">Arbitrer, partager, page des parents, tableau iPad</small></span>
-        <span class="chev" aria-hidden="true">›</span>
-      </a>
-    </div>
-    <div class="section-title">Confidentialité</div>
-    <div class="panel" style="padding:0;gap:0">
-      <a class="toggle-row" href="confidentialite.html">
-        <span>Tes données et celles des joueurs<small class="hint" style="display:block;font-weight:500">Ce qui est enregistré, où, et combien de temps</small></span>
-        <span class="chev" aria-hidden="true">›</span>
-      </a>
+    <div class="section-title">Aide et confidentialité</div>
+    <div class="grp">
+      ${acRow('href="aide.html"', "Mode d'emploi", 'Arbitrer, partager, page des parents, tableau iPad')}
+      ${acRow('href="confidentialite.html"', 'Tes données et celles des joueurs', 'Ce qui est enregistré, où, et combien de temps')}
     </div>
     <div class="hint" style="padding:0 4px">Les noms des joueurs restent sur ce téléphone. Les matchs sont effacés 12 mois après leur date.</div>
-    ${s.available && s.user ? `
-    <button class="btn danger block" data-action="ask-delete-account">Supprimer mon compte</button>` : ''}
-    <div class="hint app-version" id="app-version">${versionLabel()}</div>`;
+    ${s.available && s.user && !Sync.isAnon() ? `
+    <div class="grp"><button class="rw out" data-action="logout">Se déconnecter</button></div>
+    <button class="linkbtn del-link" data-action="ask-delete-account">Supprimer mon compte</button>` : ''}
+    <div class="hint app-version" id="app-version">${versionLabel()}</div>
+    ${s.user ? duoDiag() : ''}`;
 }
 
 function namesSection() {
@@ -2074,7 +2112,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 75;
+const APP_VERSION = 76;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -3049,7 +3087,8 @@ const actions = {
     render();
   },
   'admin-open': () => { go('#/admin'); if (!adminState.list) loadAdmin(); },
-  'admin-back': () => { adminState.edit = null; adminState.addMatch = false; go('#/compte'); },
+  'admin-back': () => { adminState.edit = null; adminState.addMatch = false; go('#/administration'); },
+  'admin-conf-open': () => { adminState.onlyConf = true; adminState.tab = 'matchs'; go('#/admin'); if (!adminState.list) loadAdmin(); },
   'admin-reload': () => loadAdmin(),
   'admin-tab': (d) => { adminState.tab = d.v; render(); },
   'admin-team': (d) => { adminState.team = d.team || ''; adminState.tab = d.team ? 'matchs' : 'equipes'; render(); window.scrollTo(0, 0); },

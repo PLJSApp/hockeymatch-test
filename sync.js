@@ -686,3 +686,11 @@ export async function joinAsGuest(code, displayName) {
   state.user = data?.user || state.user;
   emit();
 }
+
+// Liste des admins généraux, en lecture seule (28/12/2026)
+export async function adminsList() {
+  if (!sb) throw new Error('Synchronisation non configurée');
+  const { data, error } = await sb.rpc('hmm_admins_liste');
+  if (error) throw new Error(error.message);
+  return data || [];
+}
