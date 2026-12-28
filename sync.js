@@ -588,7 +588,7 @@ export const plannedMatches = (club) => rpc('hmm_prevus_matchs', { p_club: club 
 export async function openDuo(matchId) {
   if (!sb || !state.user) return;
   if (duo.matchId === matchId && duo.channel) return;
-  closeDuo();
+  closeDuo(true);
   duo.matchId = matchId;
   syncOffset(true);
   sb.rpc('hmm_duo_lire', { p_match: matchId }).then(({ data, error }) => {
@@ -654,10 +654,10 @@ async function refreshDuoNames(matchId) {
   } catch { /* rien */ }
 }
 
-export function closeDuo() {
+export function closeDuo(silent = false) {
   if (duo.channel) { try { sb.removeChannel(duo.channel); } catch { /* déjà fermé */ } }
   duo.channel = null; duo.matchId = null; duo.joined = false; duo.partners = []; duo.online = new Set();
-  emit();
+  if (!silent) emit();
 }
 function duoBroadcast(m) {
   if (!duo.channel || !duo.joined || duo.matchId !== m.id) return;

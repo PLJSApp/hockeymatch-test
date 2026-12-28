@@ -2057,7 +2057,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 71;
+const APP_VERSION = 72;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -3970,6 +3970,8 @@ Sync.onChange(() => {
   M.setActor(Sync.state.user?.id);
   const el = document.getElementById('duo-bar');
   const m = currentMatch();
+  // Appli rouverte directement sur le match : la session est connue après l'ouverture de l'écran ; on rejoint le direct maintenant
+  if (m && ui.route.view === 'live' && Sync.isDuo(m) && Sync.duo.matchId !== m.id) Sync.openDuo(m.id);
   if (el && m) el.innerHTML = duoBar(m);
 });
 
