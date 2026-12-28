@@ -1632,7 +1632,7 @@ function plannedView(clubId, key) {
       : otherMatch ? `<button class="btn primary block" data-action="pv-duo-join">Rejoindre le match de ${esc(otherMatch.owner_name)}</button>
         <span class="hint">Tu arbitres le même match : buts, cartes, PC et chrono partagés en direct. Les noms des joueurs restent sur chaque téléphone.</span>`
       : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
-      ${u.length < 2 ? '<a class="btn outline block" href="#/invitation/' + encodeURIComponent(clubId) + '/' + encodeURIComponent(key) + '">Inviter l\'arbitre de l\'autre club</a>' : ''}
+      ${u.length < 2 || u.some((x) => x.guest) ? '<a class="btn outline block" href="#/invitation/' + encodeURIComponent(clubId) + '/' + encodeURIComponent(key) + '">' + (u.some((x) => x.guest) ? 'Revoir le QR de l\'invité' : 'Inviter l\'arbitre de l\'autre club') + '</a>' : ''}
       ${pv.confirm === key
         ? '<button class="btn danger block" data-action="pv-release">Confirmer : me retirer de ce match</button><span class="hint">Tu ne seras plus noté sur ce match. Ton match dans « Mes matchs » reste sur ce téléphone.</span>'
         : '<button class="btn block" data-action="pv-release-ask">Me retirer</button>'}`;
@@ -2074,7 +2074,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 74;
+const APP_VERSION = 75;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
