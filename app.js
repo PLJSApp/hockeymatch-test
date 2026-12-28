@@ -1693,7 +1693,7 @@ function inviteView(clubId, key) {
   const inv = pv.invite;
   if (!inv || inv.key !== key) {
     pv.invite = { key, code: null, error: null, off: false };
-    Sync.invite(clubId, key, pvLabel(m), m.date).then((code) => { if (pv.invite?.key === key) pv.invite.code = code; render(); })
+    Sync.invite(clubId, key, pvLabel(m), m.date, pvMyMatch(key)?.id || null).then((code) => { if (pv.invite?.key === key) pv.invite.code = code; render(); })
       .catch((e) => { if (pv.invite?.key === key) pv.invite.error = e.message; render(); });
   }
   const i = pv.invite;
@@ -1783,7 +1783,7 @@ async function pvAcceptAndOpen(code) {
   if (existing) { go('#/match/' + encodeURIComponent(existing.id)); return; }
   // Étape 3 : on rejoint le match de l'arbitre qui invite ; s'il ne l'a pas encore créé, on prépare le sien
   if (label.club) {
-    try { const id = await Sync.duoJoin(label.club, label.key); go('#/match/' + encodeURIComponent(id)); return; } catch { /* pas encore créé */ }
+    try { const id = await Sync.duoJoin(label.club, label.key, label.match || null); go('#/match/' + encodeURIComponent(id)); return; } catch { /* pas encore créé */ }
   }
   if (Sync.isAnon()) {
     // Un invité sans compte ne crée pas sa propre copie : il attend que l'arbitre ait créé le match
@@ -1814,7 +1814,7 @@ async function pvJoinGuest() {
 
 async function pvDuoJoin(club, key) {
   try {
-    const id = await Sync.duoJoin(club, key);
+    const id = await Sync.duoJoin(club, key, pv.links[key]?.match_id || null);
     toast('Match rejoint : vous êtes à deux');
     go('#/match/' + encodeURIComponent(id));
   } catch (e) { toast(e.message); }
@@ -2074,7 +2074,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 73;
+const APP_VERSION = 74;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
