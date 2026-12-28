@@ -456,7 +456,10 @@ const duoSent = new Map();
 const guestIds = new Set(loadIds(GUEST_KEY));
 let srvOffset = 0;
 let offsetAt = 0;
-export const duo = { matchId: null, channel: null, joined: false, partners: [], names: {}, online: new Set() };
+export const duo = { matchId: null, channel: null, joined: false, partners: [], names: {}, online: new Set(), log: [] };
+// Journal court pour le diagnostic (appli de test)
+function dlog(msg) { duo.log.unshift(new Date().toLocaleTimeString('fr-BE') + ' ' + msg); duo.log.length = Math.min(duo.log.length, 12); }
+export const duoInfo = () => ({ rev: Object.fromEntries(duoRev), offset: Math.round(srvOffset), guests: [...guestIds] });
 function saveGuests() { try { localStorage.setItem(GUEST_KEY, JSON.stringify([...guestIds])); } catch { /* rien */ } }
 
 export const isDuo = (m) => !!(m?.info?.planKey && sb && state.user);
@@ -530,6 +533,7 @@ async function duoPush(id) {
     const wire = M.toWire(m, srvOffset);
     const version = m.updatedAt || 0;
     const { data: rev, error } = await sb.rpc('hmm_duo_ecrire', { p_match: id, p_data: wire, p_rev: duoRev.get(id) });
+    dlog(`écrire ${id.slice(0, 6)} rev ${duoRev.get(id)} -> ${error ? 'ERREUR ' + error.message : rev}`);
     if (!error) {
       duoRev.set(id, rev);
       duoSent.set(id, version);
@@ -576,6 +580,7 @@ async function duoPull() {
 export async function duoJoin(club, key) {
   await syncOffset(true);
   const res = await rpc('hmm_duo_rejoindre', { p_club: club, p_key: key });
+  dlog(`rejoint ${res.id.slice(0, 6)} rev ${res.rev}`);
   duoRev.set(res.id, res.rev);
   applyRemote(res.id, res.data, { silent: true, guest: true });
   hooks.persist();
@@ -591,7 +596,9 @@ export async function openDuo(matchId) {
   closeDuo(true);
   duo.matchId = matchId;
   syncOffset(true);
+  dlog(`ouvrir direct ${matchId.slice(0, 6)}`);
   sb.rpc('hmm_duo_lire', { p_match: matchId }).then(({ data, error }) => {
+    if (error) dlog(`lire ${matchId.slice(0, 6)} ERREUR ${error.message}`);
     if (error || !data || duo.matchId !== matchId) return;
     duo.partners = (data.umpires || []).filter((u) => u.id !== state.user?.id);
     for (const u of data.umpires || []) duo.names[u.id] = u.name;
@@ -622,6 +629,7 @@ export async function openDuo(matchId) {
   });
   channel.subscribe(async (status) => {
     if (duo.channel !== channel) return;
+    dlog(`direct ${matchId.slice(0, 6)} : ${status}`);
     duo.joined = status === 'SUBSCRIBED';
     emit();
     if (duo.joined) {
@@ -637,6 +645,8 @@ setInterval(async () => {
   if (!id || !sb || !state.user || !navigator.onLine || pushing) return;
   try {
     const { data, error } = await sb.rpc('hmm_duo_lire', { p_match: id });
+    if (error) dlog(`relire ${id.slice(0, 6)} ERREUR ${error.message}`);
+    else if (data.rev !== duoRev.get(id)) dlog(`relire ${id.slice(0, 6)} rev ${duoRev.get(id)} -> ${data.rev}`);
     if (error || !data?.data?.teamA || duo.matchId !== id || data.rev === duoRev.get(id)) return;
     duoRev.set(id, data.rev);
     if (applyRemote(id, data.data)) { hooks.persist(); hooks.onRemoteChange(); }

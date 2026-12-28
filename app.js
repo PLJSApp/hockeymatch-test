@@ -1857,6 +1857,21 @@ function pvPendingInvite() {
   if (code && Sync.state.user && ui.route.view !== 'join') go('#/rejoindre/' + code);
 }
 
+
+// Diagnostic « à deux » (appli de test, 28/12/2026)
+function duoDiag() {
+  const mine = matches.filter((x) => x.info?.planKey);
+  const d = Sync.duo; const inf = Sync.duoInfo();
+  const rows = [
+    `Version ${APP_VERSION} · ${Sync.state.user ? (Sync.isAnon() ? 'invité ' : 'compte ') + Sync.state.user.id.slice(0, 6) : 'pas connecté'}`,
+    `Direct : ${d.matchId ? d.matchId.slice(0, 6) + (d.joined ? ' (connecté)' : ' (pas connecté)') : 'aucun'} · partenaires ${d.partners.map((p) => (p.name || '?') + (d.online.has(p.id) ? ' ●' : ' ○')).join(', ') || '-'}`,
+    `Décalage serveur ${inf.offset} ms`,
+    ...mine.map((x) => `Match ${x.id.slice(0, 6)} · ${esc(x.teamA.name)} – ${esc(x.teamB.name)} · rev ${inf.rev[x.id] ?? '?'}${inf.guests.includes(x.id) ? ' · rejoint' : ''}`),
+    ...d.log,
+  ];
+  return `<details class="panel"><summary class="hint"><b>Diagnostic à deux (test)</b></summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">${rows.join('\n')}</pre></details>`;
+}
+
 function accountView() {
   checkAdmin();
   const s = Sync.state;
@@ -1875,7 +1890,8 @@ function accountView() {
       ${ui.anonLogout
         ? '<button class="btn danger block" data-action="logout">Confirmer : terminer l\'accès invité</button><span class="hint">Tu ne pourras plus ouvrir le match partagé. Pour revenir, il faudra rescanner le QR code de l\'arbitre.</span>'
         : '<button class="btn block" data-action="anon-logout-ask">Terminer l\'accès invité</button>'}
-      <div class="hint" style="padding:0 4px">Tu arbitres souvent ? Crée un compte avec ton e-mail (déconnecte-toi d'abord) pour retrouver tes matchs sur un autre téléphone.</div>`;
+      <div class="hint" style="padding:0 4px">Tu arbitres souvent ? Crée un compte avec ton e-mail (déconnecte-toi d'abord) pour retrouver tes matchs sur un autre téléphone.</div>
+      ${duoDiag()}`;
   } else if (s.user) {
     let status = 'Tout est synchronisé.';
     if (!s.online) status = `Hors ligne. ${pending} modification(s) en attente d'envoi.`;
@@ -1898,7 +1914,8 @@ function accountView() {
       <button class="btn block" data-action="logout">Se déconnecter</button>
       ${adminState.ok ? '<button class="btn block outline" data-action="admin-open">Administration · stats de tous les arbitres</button>' : ''}
       ${adminState.ok ? '<a class="btn block outline" href="#/clubs">Administration générale · tous les clubs</a>' : ''}
-      <div class="hint" style="padding:0 4px">Tes matchs sont sauvegardés en ligne et retrouvés sur un autre téléphone en te connectant avec le même compte.</div>`;
+      <div class="hint" style="padding:0 4px">Tes matchs sont sauvegardés en ligne et retrouvés sur un autre téléphone en te connectant avec le même compte.</div>
+      ${duoDiag()}`;
   } else {
     body = `
       <div class="panel">
@@ -2057,7 +2074,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 72;
+const APP_VERSION = 73;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
