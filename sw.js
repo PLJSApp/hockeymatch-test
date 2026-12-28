@@ -5,7 +5,7 @@
 // Pense à changer CACHE à chaque mise en ligne d'une nouvelle version,
 // et APP_VERSION dans app.js avec le même numéro (il s'affiche en bas de l'écran Compte).
 
-const CACHE = 'hmmt-v70';
+const CACHE = 'hmmt-v71';
 const ASSETS = [
   './',
   './index.html',

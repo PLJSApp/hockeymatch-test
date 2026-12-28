@@ -1704,7 +1704,7 @@ function inviteView(clubId, key) {
       ${i.error ? `<div class="warn">${esc(i.error)}</div>` : i.off ? '<div class="warn">Invitation désactivée.</div>' : !i.code ? '<div class="empty">Création de l\'invitation…</div>' : `
         <div class="pv-qr">${qrSvg(inviteUrl(i.code))}</div>
         <div class="code-box" style="justify-content:center;gap:14px"><b>${esc(fmtCode(i.code))}</b><button class="linkbtn" data-action="pv-invite-share">Partager le lien</button></div>
-        <span class="hint">L'arbitre de l'autre club scanne ce code avec l'appareil photo. Il crée un compte gratuit (sans code club) et ne voit que <b>ce match</b>. L'invitation expire le lendemain du match à 6 h.</span>
+        <span class="hint">L'arbitre de l'autre club scanne ce code avec l'appareil photo et tape son nom : pas d'e-mail, pas de mot de passe. Il ne voit que <b>ce match</b>. Désactive l'invitation une fois qu'il t'a rejoint. Sinon, elle expire le lendemain du match à 6 h.</span>
         <button class="btn block" data-action="pv-invite-off">Désactiver l'invitation</button>`}
     </div>`;
 }
@@ -1721,6 +1721,10 @@ function joinView(code) {
   if (!j.info) return `${head}<div class="empty"><b>Invitation expirée ou désactivée</b>Demande à l'arbitre de te montrer un nouveau QR code.</div>`;
   const l = j.info.label || {};
   const user = Sync.state.user;
+  if (j.waiting) {
+    return `${head}<div class="pv-card"><b>Presque prêt</b><span class="hint">${esc(j.info.by)} n'a pas encore créé le match dans son appli. Dès que c'est fait, touche « Réessayer ».</span>
+      <button class="btn primary block" data-action="pv-join">Réessayer</button></div>`;
+  }
   return `${head}
     <div class="pv-card">
       <span class="hint">${esc(j.info.by)} (${esc(j.info.club)}) t'invite à arbitrer :</span>
@@ -1730,17 +1734,25 @@ function joinView(code) {
     ${user ? `
       <div class="pv-card"><span class="hint">Connecté en tant que ${esc(clubState.name || user.email)}</span>
         <button class="btn primary block" data-action="pv-join">Rejoindre ce match</button></div>`
+    : ui.joinLogin ? `
+      <div class="pv-card">
+        <b>Connecte-toi avec ton compte HockeyMatch</b>
+        <label class="hint" for="j-email">E-mail</label><input class="input" id="j-email" type="email" autocomplete="email" inputmode="email">
+        <label class="hint" for="j-pass">Mot de passe</label><input class="input" id="j-pass" type="password" autocomplete="current-password">
+        <button class="btn primary block" data-action="pv-join-in">Se connecter et rejoindre</button>
+        <span class="hint" id="j-msg" role="status"></span>
+        <span class="hint" style="text-align:center"><button class="linkbtn" data-action="pv-join-mode">‹ Rejoindre sans compte</button></span>
+      </div>`
     : `
       <div class="pv-card">
-        <b>${ui.joinLogin ? 'Connecte-toi' : 'Crée ton compte gratuit'}</b>
-        ${ui.joinLogin ? '' : '<label class="hint" for="j-name">Nom affiché</label><input class="input" id="j-name" maxlength="40" placeholder="ex. Pierre S." autocomplete="name">'}
-        <label class="hint" for="j-email">E-mail</label><input class="input" id="j-email" type="email" autocomplete="email" inputmode="email">
-        <label class="hint" for="j-pass">Mot de passe${ui.joinLogin ? '' : ' (8 caractères minimum)'}</label><input class="input" id="j-pass" type="password" autocomplete="${ui.joinLogin ? 'current-password' : 'new-password'}">
-        <button class="btn primary block" data-action="pv-join-${ui.joinLogin ? 'in' : 'up'}">${ui.joinLogin ? 'Se connecter et rejoindre' : 'Créer mon compte et rejoindre'}</button>
+        <label class="pv-namelbl" for="j-name">Ton nom</label>
+        <input class="input" id="j-name" maxlength="40" placeholder="ex. Kevin W." autocomplete="name" enterkeyhint="go">
+        <span class="hint">Vu par ${esc(j.info.by)} sur le match. Pas d'e-mail, pas de mot de passe.</span>
+        <button class="btn primary block" style="height:50px" data-action="pv-join-guest">Rejoindre le match</button>
         <span class="hint" id="j-msg" role="status"></span>
-        <span class="hint" style="text-align:center">${ui.joinLogin ? 'Pas encore de compte ? <button class="linkbtn" data-action="pv-join-mode">En créer un</button>' : 'Déjà un compte ? <button class="linkbtn" data-action="pv-join-mode">Se connecter</button>'}</span>
       </div>
-      <span class="hint">Tu n'as pas besoin de code club. Tu ne vois que ce match et ceux où on t'invite.</span>`}`;
+      <span class="hint" style="text-align:center">Tu as un compte HockeyMatch ? <button class="linkbtn" data-action="pv-join-mode">Se connecter</button></span>
+      <span class="hint">L'accès invité est lié à ce téléphone et ne sert qu'à ce match. Il est effacé automatiquement 48 h après le début du match.</span>`}`;
 }
 
 /// Remplit « Nouveau match » à partir d'un match du calendrier (bouton du calendrier, match prévu, invitation).
@@ -1773,7 +1785,31 @@ async function pvAcceptAndOpen(code) {
   if (label.club) {
     try { const id = await Sync.duoJoin(label.club, label.key); go('#/match/' + encodeURIComponent(id)); return; } catch { /* pas encore créé */ }
   }
+  if (Sync.isAnon()) {
+    // Un invité sans compte ne crée pas sa propre copie : il attend que l'arbitre ait créé le match
+    pv.join = { code, info: pv.join?.info, waiting: true };
+    render();
+    return;
+  }
   openPrefilled(label, { planKey: label.key, clubId: label.club || null, invite: code });
+}
+
+/// Arbitre invité sans compte : nom seulement (28/12/2026)
+async function pvJoinGuest() {
+  const msg = document.getElementById('j-msg');
+  const name = (document.getElementById('j-name')?.value || '').trim();
+  const code = pv.join?.code;
+  msg.style.color = '';
+  if (!name) { msg.textContent = 'Indique ton nom : il est vu par l\'autre arbitre.'; document.getElementById('j-name')?.focus(); return; }
+  msg.textContent = 'Connexion au match…';
+  try {
+    await Sync.joinAsGuest(code, name);
+    clubState.name = name;
+    await pvAcceptAndOpen(code);
+  } catch (err) {
+    msg.style.color = 'var(--red-text)';
+    msg.textContent = err.message;
+  }
 }
 
 async function pvDuoJoin(club, key) {
@@ -1828,6 +1864,18 @@ function accountView() {
   let body;
   if (!s.available) {
     body = `<div class="panel"><b>Synchronisation indisponible</b><span class="hint">La bibliothèque Supabase ne s'est pas chargée. L'appli fonctionne quand même sur ce téléphone.</span></div>`;
+  } else if (s.user && Sync.isAnon()) {
+    // Arbitre invité sans e-mail (28/12/2026)
+    body = `
+      <div class="panel">
+        <span class="hint">Arbitre invité</span>
+        <b>${esc(clubState.name || 'Invité')}</b>
+        <span class="hint">Tu as rejoint un match par QR code, sans compte. Cet accès est lié à ce téléphone et à ce navigateur. Il est effacé automatiquement 48 h après le début du match.</span>
+      </div>
+      ${ui.anonLogout
+        ? '<button class="btn danger block" data-action="logout">Confirmer : terminer l\'accès invité</button><span class="hint">Tu ne pourras plus ouvrir le match partagé. Pour revenir, il faudra rescanner le QR code de l\'arbitre.</span>'
+        : '<button class="btn block" data-action="anon-logout-ask">Terminer l\'accès invité</button>'}
+      <div class="hint" style="padding:0 4px">Tu arbitres souvent ? Crée un compte avec ton e-mail (déconnecte-toi d'abord) pour retrouver tes matchs sur un autre téléphone.</div>`;
   } else if (s.user) {
     let status = 'Tout est synchronisé.';
     if (!s.online) status = `Hors ligne. ${pending} modification(s) en attente d'envoi.`;
@@ -2009,7 +2057,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 70;
+const APP_VERSION = 71;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -3261,6 +3309,7 @@ const actions = {
   },
   'pv-join-mode': () => { ui.joinLogin = !ui.joinLogin; render(); },
   'pv-join-up': () => pvJoinSubmit('up'),
+  'pv-join-guest': () => pvJoinGuest(),
   'pv-join-in': () => pvJoinSubmit('in'),
   'pv-join': async () => {
     try { await pvAcceptAndOpen(pv.join.code); } catch (e) { toast(e.message); }
@@ -3822,7 +3871,9 @@ const actions = {
   'account': () => go('#/compte'),
   'login': () => accountSubmit('in'),
   'signup': () => accountSubmit('up'),
+  'anon-logout-ask': () => { ui.anonLogout = true; render(); },
   'logout': async () => {
+    ui.anonLogout = false;
     await Sync.signOut();
     toast('Déconnecté. Les matchs restent sur ce téléphone.');
     render();

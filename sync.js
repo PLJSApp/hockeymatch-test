@@ -197,7 +197,9 @@ export async function push() {
     const all = ids.map((id) => matches.find((m) => m.id === id)).filter((m) => m && !M.isExpired(m));
     // Étape 3 : les matchs prévus du club partent par le chemin « à deux » (fusion, jamais d'écrasement)
     for (const m of all.filter(isDuo)) await duoPush(m.id);
-    const toSend = all.filter((m) => !isDuo(m));
+    // Arbitre invité sans compte : ses autres matchs restent sur son téléphone (il ne peut pas en mettre en ligne)
+    const toSend = isAnon() ? [] : all.filter((m) => !isDuo(m));
+    if (isAnon()) all.filter((m) => !isDuo(m)).forEach((m) => dirty.delete(m.id));
     const sentVersion = new Map(toSend.map((m) => [m.id, m.updatedAt || 0]));
 
     if (toSend.length) {
@@ -660,4 +662,17 @@ export function closeDuo() {
 function duoBroadcast(m) {
   if (!duo.channel || !duo.joined || duo.matchId !== m.id) return;
   Promise.resolve(duo.channel.send({ type: 'broadcast', event: 'm', payload: { by: state.user?.id, name: hooks.getMyName?.() || '', data: M.toWire(m, srvOffset) } })).catch(() => {});
+}
+
+// MARK: - Arbitre invité sans e-mail (compte anonyme, 28/12/2026)
+export const isAnon = () => !!state.user?.is_anonymous;
+
+/// Crée une session anonyme liée à ce téléphone. Le serveur ne l'accepte qu'avec une invitation valide.
+export async function joinAsGuest(code, displayName) {
+  if (!sb) throw new Error('Synchronisation non configurée');
+  const { error } = await sb.auth.signInAnonymously({ options: { data: { invite_code: code, display_name: (displayName || '').trim().slice(0, 40) } } });
+  if (error) throw new Error(/disabled|not enabled/i.test(error.message) ? "L'accès invité n'est pas activé sur le serveur." : /hook|incorrect|403/i.test(error.message) ? 'Invitation expirée ou désactivée.' : error.message);
+  const { data } = await sb.auth.getUser();
+  state.user = data?.user || state.user;
+  emit();
 }

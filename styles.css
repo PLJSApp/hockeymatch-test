@@ -1157,3 +1157,4 @@ body::after { content: 'TEST'; position: fixed; top: env(safe-area-inset-top); l
 .dupcard { display: flex; align-items: center; gap: 12px; background: var(--grey-btn); border-radius: 14px; padding: 12px; }
 .dupcard .bigb { font-family: 'Oswald', 'Arial Narrow', sans-serif; font-size: 22px; font-weight: 700; }
 .pv-ready { background: var(--green-soft); color: var(--green); border-radius: 12px; padding: 10px 12px; font-size: 14px; font-weight: 600; }
+.pv-namelbl { font-weight: 700; font-size: 15px; }
