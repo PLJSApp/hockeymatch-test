@@ -1186,3 +1186,9 @@ body::after { content: 'TEST'; position: fixed; top: env(safe-area-inset-top); l
 .del-link { align-self: center; color: var(--red-text); font-size: 14px; }
 .diag { padding: 0 4px; }
 .diag pre { white-space: pre-wrap; font-size: 12px; margin: 6px 0 0; }
+
+/* Partager ▸ Arbitre (28/12/2026) */
+.ush-on { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--text-3); white-space: nowrap; }
+.ush-on.ok { color: #17663E; }
+.ush-del { color: var(--red-text); border-color: #F0C9C6; }
+.seg button { min-width: 0; }

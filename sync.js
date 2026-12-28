@@ -548,6 +548,7 @@ async function duoPush(id) {
       }
       return;
     }
+    if (/accès/i.test(error.message || '') && removedFrom(id)) return;
     if (!/conflit/.test(error.message || '')) throw error;
     const { data: cur, error: e2 } = await sb.rpc('hmm_duo_lire', { p_match: id });
     if (e2) throw e2;
@@ -645,6 +646,7 @@ setInterval(async () => {
   if (!id || !sb || !state.user || !navigator.onLine || pushing) return;
   try {
     const { data, error } = await sb.rpc('hmm_duo_lire', { p_match: id });
+    if (error && /accès/i.test(error.message || '')) { removedFrom(id); return; }
     if (error) dlog(`relire ${id.slice(0, 6)} ERREUR ${error.message}`);
     else if (data.rev !== duoRev.get(id)) dlog(`relire ${id.slice(0, 6)} rev ${duoRev.get(id)} -> ${data.rev}`);
     if (error || !data?.data?.teamA || duo.matchId !== id || data.rev === duoRev.get(id)) return;
@@ -652,6 +654,28 @@ setInterval(async () => {
     if (applyRemote(id, data.data)) { hooks.persist(); hooks.onRemoteChange(); }
   } catch { /* réessai au prochain passage */ }
 }, 15000);
+
+/// Le créateur du match retire l'autre arbitre (28/12/2026)
+export async function duoRemove(matchId, userId) {
+  await rpc('hmm_duo_retirer', { p_match: matchId, p_user: userId });
+  duo.online.delete(userId);
+  duo.partners = duo.partners.filter((p) => p.id !== userId);
+  emit();
+  refreshDuoNames(matchId);
+}
+/// On m'a retiré d'un match rejoint : la copie de ce téléphone s'arrête
+function removedFrom(id) {
+  if (!guestIds.has(id)) return false;
+  guestIds.delete(id); saveGuests();
+  dirty.delete(id); saveIds();
+  const list = hooks.getMatches();
+  const i = list.findIndex((m) => m.id === id);
+  if (i >= 0) { list.splice(i, 1); hooks.setMatches(list); hooks.persist(); }
+  if (duo.matchId === id) closeDuo();
+  hooks.onDuoNotice?.("L'autre arbitre t'a retiré de ce match.");
+  hooks.onRemoteChange();
+  return true;
+}
 
 async function refreshDuoNames(matchId) {
   try {

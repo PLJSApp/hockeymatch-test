@@ -1636,7 +1636,7 @@ function plannedView(clubId, key) {
       : otherMatch ? `<button class="btn primary block" data-action="pv-duo-join">Rejoindre le match de ${esc(otherMatch.owner_name)}</button>
         <span class="hint">Tu arbitres le même match : buts, cartes, PC et chrono partagés en direct. Les noms des joueurs restent sur chaque téléphone.</span>`
       : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
-      ${u.length < 2 || u.some((x) => x.guest) ? '<a class="btn outline block" href="#/invitation/' + encodeURIComponent(clubId) + '/' + encodeURIComponent(key) + '">' + (u.some((x) => x.guest) ? 'Revoir le QR de l\'invité' : 'Inviter l\'arbitre de l\'autre club') + '</a>' : ''}
+      ${mine && u.length < 2 ? '<span class="hint">Pour faire venir le 2e arbitre : dans le match, touche <b>Partager</b> ▸ <b>Arbitre</b>.</span>' : ''}
       ${pv.confirm === key
         ? '<button class="btn danger block" data-action="pv-release">Confirmer : me retirer de ce match</button><span class="hint">Tu ne seras plus noté sur ce match. Ton match dans « Mes matchs » reste sur ce téléphone.</span>'
         : '<button class="btn block" data-action="pv-release-ask">Me retirer</button>'}`;
@@ -1876,6 +1876,54 @@ function duoDiag() {
   return `<details class="diag"><summary class="hint">Diagnostic (test)</summary><pre style="white-space:pre-wrap;font-size:12px;margin:6px 0 0">${rows.join('\n')}</pre></details>`;
 }
 
+
+// Partager ▸ Arbitre (28/12/2026) : un seul QR pour le 2e arbitre, du club ou non ; il se ferme dès que le match est complet
+const ush = { code: null, forKey: null, error: '', loading: false, reshow: false, confirm: null };
+function umpireShareBody(m) {
+  const key = m.info?.planKey;
+  const club = m.info?.clubId;
+  if (!key || !Sync.isDuo(m)) {
+    return `<div class="panel"><b>Arbitrer à deux</b><span class="hint">Pour arbitrer ce match à deux, il doit venir du calendrier de ton club : crée-le depuis l'onglet du club, ou avec « Choisir dans le calendrier » dans Nouveau match.</span></div>`;
+  }
+  const meName = clubState.name || Sync.state.user?.email || 'Toi';
+  const partners = Sync.duo.matchId === m.id ? Sync.duo.partners : [];
+  const owner = !Sync.isGuestMatch(m.id);
+  const rows = [`<div class="pv-slot"><span class="av">${esc(initials(meName))}</span><div><b>${esc(meName)} (toi)</b></div></div>`,
+    ...partners.map((p) => {
+      const name = Sync.duoName(p.id) || p.name || 'Arbitre';
+      const on = Sync.duo.online.has(p.id);
+      return `<div class="pv-slot"><span class="av">${esc(initials(name))}</span><div style="flex:1"><b>${esc(name)}</b><span class="hint">${p.guest ? 'arbitre invité (sans compte)' : 'arbitre'}</span></div><span class="ush-on ${on ? 'ok' : ''}">● ${on ? 'connecté' : 'pas connecté'}</span></div>`;
+    }),
+    ...(partners.length ? [] : ['<div class="pv-slot"><span class="av free">+</span><div><b class="hint" style="font-size:16px">Place libre</b><span class="hint">Le 2e arbitre scanne le code ci-dessous</span></div></div>'])].join('');
+  const full = partners.length > 0;
+  const showQr = owner && (!full || ush.reshow);
+  if (showQr && (ush.forKey !== key || (!ush.code && !ush.loading && !ush.error))) {
+    ush.forKey = key; ush.code = null; ush.error = ''; ush.loading = true;
+    const label = { a: m.teamA.name, b: m.teamB.name, date: m.info.date, time: m.info.time, pool: m.info.pool, venue: m.info.venue, logoA: m.info.logoA, logoB: m.info.logoB, format: m.format, key };
+    Sync.invite(club, key, label, m.info.date, m.id).then((c) => { ush.code = c; }).catch((e) => { ush.error = e.message; })
+      .finally(() => { ush.loading = false; if (ui.sheet?.kind === 'share') renderSheet(); });
+  }
+  const p = partners[0];
+  const pName = p ? (Sync.duoName(p.id) || p.name || 'l\'arbitre') : '';
+  return `
+    <div class="section-title">Arbitres du match</div>
+    <div class="panel">${rows}</div>
+    ${showQr ? `
+      <div class="panel" style="align-items:center;text-align:center">
+        <span class="hint"><b>Le 2e arbitre scanne ce code</b>, qu'il soit de ton club ou d'un autre club.</span>
+        ${ush.error ? `<div class="warn">${esc(ush.error)}</div>` : !ush.code ? '<span class="hint">Préparation du code…</span>' : `
+          <div class="qr" role="img" aria-label="QR code pour le 2e arbitre">${qrSvg(inviteUrl(ush.code))}</div>
+          <div class="code-box" style="justify-content:center;gap:14px"><b>${esc(fmtCode(ush.code))}</b><button class="linkbtn" data-action="ush-send">Envoyer le lien</button></div>`}
+        <span class="hint">Arbitre avec un compte HockeyMatch : il rejoint avec son compte. Sinon : il tape juste son nom, sans compte. Le code ne marche plus dès que vous êtes deux.</span>
+      </div>` : ''}
+    ${full ? `<div class="hint" style="padding:0 4px">Vous êtes à deux : buts, cartons, PC et chrono sont partagés en direct.</div>` : ''}
+    ${full && owner ? `
+      ${ush.reshow ? '' : `<button class="btn block" data-action="ush-reshow">Remontrer le code (si ${esc(pName)} change de téléphone)</button>`}
+      ${ush.confirm === p.id
+        ? `<button class="btn danger block" data-action="ush-remove" data-id="${esc(p.id)}">Confirmer : retirer ${esc(pName)} du match</button><span class="hint">${esc(pName)} ne verra plus ce match et ne pourra plus rien y saisir. Ce qu'il a déjà saisi reste.</span>`
+        : `<button class="btn block ush-del" data-action="ush-remove-ask" data-id="${esc(p.id)}">Retirer ${esc(pName)} du match</button>`}` : ''}`;
+}
+
 // Compte et administration réorganisés (28/12/2026)
 function acInitials(n) {
   return String(n || '?').replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -2112,7 +2160,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 76;
+const APP_VERSION = 77;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -2959,6 +3007,7 @@ function renderSheet() {
     case 'share': {
       const sh = m.share;
       const board = ui.shareTarget === 'board';
+      const umpire = ui.shareTarget === 'umpire';
       const url = shareTargetUrl(sh.token);
       const check = (k, label) => `
         <button class="toggle-row" data-action="share-toggle" data-k="${k}" role="switch" aria-checked="${sh[k] !== false}">
@@ -2970,11 +3019,12 @@ function renderSheet() {
           <h1>Partager</h1>
           <div class="side right"><button class="linkbtn bold" data-action="close-sheet">OK</button></div>
         </div>
-        ${sh.enabled ? `
-          <div class="seg" role="group" aria-label="Destinataire du lien">
-            <button data-action="share-target" data-v="parents" class="${board ? '' : 'on'}">Parents</button>
-            <button data-action="share-target" data-v="board" class="${board ? 'on' : ''}">Tableau iPad</button>
-          </div>
+        <div class="seg" role="group" aria-label="Destinataire du lien">
+          <button data-action="share-target" data-v="parents" class="${board || umpire ? '' : 'on'}">Parents</button>
+          <button data-action="share-target" data-v="umpire" class="${umpire ? 'on' : ''}">Arbitre</button>
+          <button data-action="share-target" data-v="board" class="${board ? 'on' : ''}">Tableau iPad</button>
+        </div>
+        ${umpire ? umpireShareBody(m) : sh.enabled ? `
           <div class="panel" style="align-items:center;text-align:center">
             <span class="hint">${board
               ? 'Scanne ce code avec l\'iPad de la table : il affiche le score, le temps, les suspensions et le PC, en grand, pour le terrain et le public. Il faut du réseau (Wi-Fi de la salle ou partage de connexion de ton iPhone).'
@@ -3299,10 +3349,16 @@ const actions = {
     const w = document.getElementById('cal-weeks');
     if (w && x != null) w.scrollLeft = x;
   },
-  'cal-pick': (d) => {
+  'cal-pick': async (d) => {
     const it = ui.sheet.visible[Number(d.i)];
     if (!it) return;
-    const reused = prefillDraft(it);
+    // Match d'un de mes clubs : rattaché comme depuis l'onglet du club (arbitrage à deux possible) (28/12/2026)
+    const club = (clubState.mine || []).find((c) => Cal.isClubTeam(it.a, c.hb_name) || Cal.isClubTeam(it.b, c.hb_name));
+    let link = null;
+    if (club && it.key && Sync.state.user && !Sync.isAnon()) {
+      try { await Sync.claimPlanned(club.id, it.key); link = { planKey: it.key, clubId: club.id }; } catch (e) { toast(e.message); }
+    }
+    const reused = prefillDraft(it, link);
     ui.sheet = null;
     render();
     toast(`Format proposé : ${M.FORMATS[it.format].label}. Vérifie-le.${reused ? ` Composition reprise pour ${reused} équipe${reused > 1 ? 's' : ''}.` : ''}`);
@@ -3867,6 +3923,22 @@ const actions = {
   },
   'share-target': (d) => {
     ui.shareTarget = d.v;
+    ush.reshow = false; ush.confirm = null;
+    renderSheet();
+  },
+  'ush-send': async () => {
+    const url = inviteUrl(ush.code || '');
+    try {
+      if (navigator.share) await navigator.share({ title: 'Arbitrer avec moi', url });
+      else { await navigator.clipboard.writeText(url); toast('Lien copié'); }
+    } catch { /* partage annulé */ }
+  },
+  'ush-reshow': () => { ush.reshow = true; ush.code = null; ush.forKey = null; renderSheet(); },
+  'ush-remove-ask': (d) => { ush.confirm = d.id; renderSheet(); },
+  'ush-remove': async (d) => {
+    const m = currentMatch();
+    ush.confirm = null;
+    try { await Sync.duoRemove(m.id, d.id); toast('Arbitre retiré du match'); } catch (e) { toast(e.message); }
     renderSheet();
   },
   'share-club': () => {
