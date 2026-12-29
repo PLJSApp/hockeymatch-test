@@ -1192,3 +1192,4 @@ body::after { content: 'TEST'; position: fixed; top: env(safe-area-inset-top); l
 .ush-on.ok { color: #17663E; }
 .ush-del { color: var(--red-text); border-color: #F0C9C6; }
 .seg button { min-width: 0; }
+.ush-on.warn { color: #A3540B; white-space: normal; text-align: right; max-width: 40%; }

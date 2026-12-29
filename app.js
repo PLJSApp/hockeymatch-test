@@ -1880,7 +1880,7 @@ function duoDiag() {
 
 
 // Partager ▸ Arbitre (28/12/2026) : un seul QR pour le 2e arbitre, du club ou non ; il se ferme dès que le match est complet
-const ush = { code: null, forKey: null, error: '', loading: false, reshow: false, confirm: null };
+const ush = { code: null, forKey: null, error: '', loading: false, reshow: false, confirm: null, claims: null, claimsFor: null };
 function umpireShareBody(m) {
   const key = m.info?.planKey;
   const club = m.info?.clubId;
@@ -1888,13 +1888,25 @@ function umpireShareBody(m) {
     return `<div class="panel"><b>Arbitrer à deux</b><span class="hint">Pour arbitrer ce match à deux, il doit venir du calendrier de ton club : crée-le depuis l'onglet du club, ou avec « Choisir dans le calendrier » dans Nouveau match.</span></div>`;
   }
   const meName = clubState.name || Sync.state.user?.email || 'Toi';
-  const partners = Sync.duo.matchId === m.id ? Sync.duo.partners : [];
+  // Deux sources réunies (29/12/2026) : qui a pris le match prévu (places) et qui a vraiment rejoint ce match en ligne
+  if (ush.claimsFor !== key) {
+    ush.claimsFor = key; ush.claims = null;
+    Sync.plannedUmpires(club).then((rows) => { ush.claims = (rows || []).filter((r) => r.plan_key === key); })
+      .catch(() => { ush.claims = []; }).finally(() => { if (ui.sheet?.kind === 'share') renderSheet(); });
+  }
+  const joined = Sync.duo.matchId === m.id ? Sync.duo.partners : [];
+  const partners = [...joined.map((p) => ({ ...p, joined: true }))];
+  for (const c of ush.claims || []) {
+    if (c.me || partners.some((p) => p.id === c.user_id)) continue;
+    partners.push({ id: c.user_id, name: c.name, guest: c.guest, joined: false });
+  }
   const owner = !Sync.isGuestMatch(m.id);
   const rows = [`<div class="pv-slot"><span class="av">${esc(initials(meName))}</span><div><b>${esc(meName)} (toi)</b></div></div>`,
     ...partners.map((p) => {
       const name = Sync.duoName(p.id) || p.name || 'Arbitre';
-      const on = Sync.duo.online.has(p.id);
-      return `<div class="pv-slot"><span class="av">${esc(initials(name))}</span><div style="flex:1"><b>${esc(name)}</b><span class="hint">${p.guest ? 'arbitre invité (sans compte)' : 'arbitre'}</span></div><span class="ush-on ${on ? 'ok' : ''}">● ${on ? 'connecté' : 'pas connecté'}</span></div>`;
+      const on = p.joined && Sync.duo.online.has(p.id);
+      const state = !p.joined ? 'n\'a pas encore rejoint ce match' : on ? 'connecté' : 'pas connecté';
+      return `<div class="pv-slot"><span class="av">${esc(initials(name))}</span><div style="flex:1"><b>${esc(name)}</b><span class="hint">${p.guest ? 'arbitre invité (sans compte)' : 'arbitre'}</span></div><span class="ush-on ${on ? 'ok' : !p.joined ? 'warn' : ''}">● ${state}</span></div>`;
     }),
     ...(partners.length ? [] : ['<div class="pv-slot"><span class="av free">+</span><div><b class="hint" style="font-size:16px">Place libre</b><span class="hint">Le 2e arbitre scanne le code ci-dessous</span></div></div>'])].join('');
   const full = partners.length > 0;
@@ -1918,7 +1930,8 @@ function umpireShareBody(m) {
           <div class="code-box" style="justify-content:center;gap:14px"><b>${esc(fmtCode(ush.code))}</b><button class="linkbtn" data-action="ush-send">Envoyer le lien</button></div>`}
         <span class="hint">Arbitre avec un compte HockeyMatch : il rejoint avec son compte. Sinon : il tape juste son nom, sans compte. Le code ne marche plus dès que vous êtes deux.</span>
       </div>` : ''}
-    ${full ? `<div class="hint" style="padding:0 4px">Vous êtes à deux : buts, cartons, PC et chrono sont partagés en direct.</div>` : ''}
+    ${full && p.joined ? `<div class="hint" style="padding:0 4px">Vous êtes à deux : buts, cartons, PC et chrono sont partagés en direct.</div>` : ''}
+    ${full && !p.joined ? `<div class="hint" style="padding:0 4px">${esc(pName)} a pris la 2e place mais n'a pas encore rejoint ce match. Remontre-lui le code pour qu'il le scanne, ou retire-le pour libérer la place.</div>` : ''}
     ${full && owner ? `
       ${ush.reshow ? '' : `<button class="btn block" data-action="ush-reshow">Remontrer le code (si ${esc(pName)} change de téléphone)</button>`}
       ${ush.confirm === p.id
@@ -2180,7 +2193,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 78;
+const APP_VERSION = 79;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -3934,7 +3947,7 @@ const actions = {
   },
   'share-target': (d) => {
     ui.shareTarget = d.v;
-    ush.reshow = false; ush.confirm = null;
+    ush.reshow = false; ush.confirm = null; ush.claimsFor = null;
     renderSheet();
   },
   'ush-send': async () => {
@@ -3950,6 +3963,7 @@ const actions = {
     const m = currentMatch();
     ush.confirm = null;
     try { await Sync.duoRemove(m.id, d.id); toast('Arbitre retiré du match'); } catch (e) { toast(e.message); }
+    ush.claimsFor = null; ush.code = null; ush.forKey = null; ush.reshow = false;
     renderSheet();
   },
   'share-club': () => {
