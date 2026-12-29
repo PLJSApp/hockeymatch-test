@@ -487,6 +487,10 @@ function homeView() {
     else if (day === today) groups.today.push(m);
     else groups.next.push(m);
   }
+  // Matchs prévus où je suis noté mais pas encore préparés sur ce téléphone (29/12/2026)
+  for (const t of todoRows()) {
+    if (t.info.date === today) groups.today.push(t); else if (t.info.date > today) groups.next.push(t);
+  }
   const asc = (a, b) => matchSortKey(a) - matchSortKey(b);
   groups.live.sort(asc); groups.today.sort(asc); groups.next.sort(asc);
   groups.done.sort((a, b) => matchSortKey(b) - matchSortKey(a));
@@ -519,7 +523,7 @@ function homeView() {
     ${edit ? '' : homeTabs('mine')}
     <div id="home-sync">${homeSyncNote()}</div>
     ${edit ? '<div class="hint" style="text-align:center">Touche la corbeille pour supprimer un match.</div>' : ''}
-    ${matches.length ? `
+    ${matches.length || groups.today.length || groups.next.length ? `
       ${section('En cours', groups.live)}
       ${section(todayLabel, groups.today, '', 'today')}
       ${section('À venir', groups.next, '', 'next')}
@@ -551,7 +555,55 @@ function matchSortKey(m) {
   return m.createdAt || 0;
 }
 
+// MARK: - Matchs prévus « à préparer » dans Mes matchs (29/12/2026)
+const todo = { at: 0, busy: false, items: [] };
+const TODO_LABELS = 'hmmt.todolab';
+function todoLabels() { try { return JSON.parse(localStorage.getItem(TODO_LABELS) || '{}'); } catch { return {}; } }
+function loadTodo(force = false) {
+  const mine = clubState.mine || [];
+  if (!Sync.state.user || Sync.isAnon() || !mine.length || todo.busy) return;
+  if (!force && Date.now() - todo.at < 60000) return;
+  todo.busy = true; todo.at = Date.now();
+  Promise.all(mine.map((c) => Sync.plannedUmpires(c.id).then((rows) => (rows || []).filter((r) => r.me).map((r) => ({ club: c.id, key: r.plan_key }))).catch(() => null)))
+    .then(async (lists) => {
+      if (lists.some((l) => l === null)) return; // hors ligne : on garde la liste d'avant
+      const items = lists.flat();
+      const labels = todoLabels();
+      if (items.some((i) => !labels[i.key])) {
+        try { pv.cal = pv.cal || await Cal.loadCalendar(); } catch { /* calendrier indisponible */ }
+        for (const i of items) { const m = pvFind(i.key); if (m) labels[i.key] = pvLabel(m); }
+      }
+      const keep = Object.fromEntries(items.filter((i) => labels[i.key]).map((i) => [i.key, labels[i.key]]));
+      try { localStorage.setItem(TODO_LABELS, JSON.stringify(keep)); } catch { /* rien */ }
+      todo.items = items.filter((i) => keep[i.key]).map((i) => ({ ...i, label: keep[i.key] }));
+      if (ui.route.view === 'home') render();
+    })
+    .finally(() => { todo.busy = false; });
+}
+function todoRows() {
+  loadTodo();
+  return todo.items.filter((t) => !pvMyMatch(t.key)).map((t) => ({ plan: true, ...t, info: { date: t.label.date, time: t.label.time } }));
+}
+function todoRow(t) {
+  const l = t.label;
+  const pool = (l.pool || '').replace(/ (Indoor|Outdoor) - /, ' ').replace(/ - /g, ' · ');
+  const venue = l.venue ? Cal.shortVenue?.(l.venue) || '' : '';
+  const today = isoDay(new Date());
+  return `
+    <div class="match-row todo">
+      <a href="#/prevu/${encodeURIComponent(t.club)}/${encodeURIComponent(t.key)}">
+        <span class="lis" aria-hidden="true"><i></i><i></i></span>
+        <span class="in">
+          <span class="t"><span class="teams">${esc(l.a)} – ${esc(l.b)}</span><b class="num">${esc(l.date === today ? l.time || '' : shortDay(l.date))}</b></span>
+          <span class="m"><span class="meta">${esc([pool, venue].filter(Boolean).join(' · '))}</span><span class="st">${l.date === today ? '' : esc(l.time || '')}</span></span>
+          <span><span class="tag-todo">À préparer</span></span>
+        </span>
+      </a>
+    </div>`;
+}
+
 function matchRow(m, edit) {
+  if (m.plan) return edit ? '' : todoRow(m);
   const s = M.currentScore(m);
   const finished = M.isMatchFinished(m);
   const started = M.hasStarted(m);
@@ -601,7 +653,9 @@ setInterval(() => {
 function shortDay(iso) {
   const [y, mo, d] = iso.split('-').map(Number);
   const dt = new Date(y, mo - 1, d);
-  const s = dt.toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: dt.getFullYear() === new Date().getFullYear() ? 'short' : undefined, year: dt.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  // Jour + mois toujours ; l'année seulement si le match est à plus de 6 mois (ou passé depuis plus de 6 mois)
+  const far = Math.abs(dt - new Date()) > 183 * 864e5;
+  const s = dt.toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short', ...(far ? { year: 'numeric' } : {}) });
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
@@ -1627,7 +1681,12 @@ function plannedView(clubId, key) {
   const me = u.some((x) => x.me);
   const others = u.filter((x) => !x.me);
   const mine = pvMyMatch(key);
-  const slots = [...u.map((x) => `<div class="pv-slot"><span class="av">${esc(initials(x.name))}</span><div><b>${esc(x.me ? x.name + ' (toi)' : x.name)}</b><span class="hint">${x.guest ? 'arbitre invité · ' : ''}depuis le ${new Date(x.created_at).toLocaleDateString('fr-BE', { day: 'numeric', month: 'numeric' })}</span></div></div>`),
+  // Retirer quelqu'un d'ici (29/12/2026) : un arbitre du club noté sur le match retire un invité ; un admin retire n'importe qui
+  const meClub = u.some((x) => x.me && !x.guest);
+  const admin = club?.role === 'admin' || adminState.ok;
+  const canRemove = (x) => x.me || admin || (x.guest && meClub); // soi-même : même bouton « Retirer » (29/12/2026)
+  const slots = [...u.map((x) => `<div class="pv-slot"><span class="av">${esc(initials(x.name))}</span><div><b>${esc(x.me ? x.name + ' (toi)' : x.name)}</b><span class="hint">${x.guest ? 'arbitre invité · ' : ''}depuis le ${new Date(x.created_at).toLocaleDateString('fr-BE', { day: 'numeric', month: 'numeric' })}</span></div>${canRemove(x) && pv.rmAsk !== x.user_id ? `<button class="linkbtn pv-rm" data-action="pv-rm-ask" data-id="${esc(x.user_id)}">Retirer</button>` : ''}</div>
+      ${canRemove(x) && pv.rmAsk === x.user_id ? `<div class="pv-rm-confirm"><button class="btn danger block" data-action="pv-rm" data-id="${esc(x.user_id)}">${x.me ? 'Confirmer : me retirer de ce match' : `Confirmer : retirer ${esc(x.name)}`}</button><span class="hint">${x.me ? `Tu ne seras plus noté sur ce match.${mine ? ' Ton match dans « Mes matchs » reste sur ce téléphone.' : ''}` : `La place redevient libre. ${x.guest ? 'Son invitation ne marche plus ; tu pourras en refaire une.' : ''}`}</span><button class="linkbtn" data-action="pv-rm-cancel">Annuler</button></div>` : ''}`),
     ...Array.from({ length: Math.max(0, 2 - u.length) }, () => '<div class="pv-slot"><span class="av free">+</span><span class="hint">Place libre</span></div>')].join('');
   let actions = '';
   const link = pv.links[key];
@@ -1639,9 +1698,7 @@ function plannedView(clubId, key) {
         <span class="hint">Tu arbitres le même match : buts, cartes, PC et chrono partagés en direct. Les noms des joueurs restent sur chaque téléphone.</span>`
       : '<button class="btn primary block" data-action="pv-prepare">Préparer le match</button>'}
       ${mine && u.length < 2 ? '<span class="hint">Pour faire venir le 2e arbitre : dans le match, touche <b>Partager</b> ▸ <b>Arbitre</b>.</span>' : ''}
-      ${pv.confirm === key
-        ? '<button class="btn danger block" data-action="pv-release">Confirmer : me retirer de ce match</button><span class="hint">Tu ne seras plus noté sur ce match. Ton match dans « Mes matchs » reste sur ce téléphone.</span>'
-        : '<button class="btn block" data-action="pv-release-ask">Me retirer</button>'}`;
+`;
   } else if (u.length >= 2) {
     actions = '<button class="btn block" disabled>Complet : deux arbitres</button>';
   } else {
@@ -2193,7 +2250,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 79;
+const APP_VERSION = 80;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -3414,6 +3471,7 @@ const actions = {
     if (!m) return;
     try {
       await Sync.claimPlanned(club, key);
+      todo.at = 0;
     } catch (e) { toast(e.message); pvLoad(club, true); return; }
     pvLoad(club, true);
     const link = pv.links[key];
@@ -3427,10 +3485,22 @@ const actions = {
     if (m) openPrefilled(m, { planKey: key, clubId: club });
   },
   'pv-release-ask': () => { pv.confirm = ui.route.key; render(); },
+  'pv-rm-ask': (d) => { pv.rmAsk = d.id; render(); },
+  'pv-rm-cancel': () => { pv.rmAsk = null; render(); },
+  'pv-rm': async (d) => {
+    const { club, key } = ui.route;
+    pv.rmAsk = null;
+    try {
+      if (d.id === Sync.state.user?.id) { await Sync.releasePlanned(club, key); todo.at = 0; toast('Tu n\'es plus noté sur ce match'); }
+      else { await Sync.removeFromPlanned(club, key, d.id); toast('Arbitre retiré : la place est libre'); }
+    } catch (e) { toast(e.message); }
+    pvLoad(club, true); render();
+  },
   'pv-release': async () => {
     const { club, key } = ui.route;
     pv.confirm = null;
     try { await Sync.releasePlanned(club, key); toast('Tu n\'es plus noté sur ce match'); } catch (e) { toast(e.message); }
+    todo.at = 0;
     pvLoad(club, true); render();
   },
   'pv-invite-share': async () => {

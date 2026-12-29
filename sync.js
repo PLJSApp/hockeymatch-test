@@ -441,6 +441,7 @@ export const createClub = (name, hb, code, adminEmail) => rpc('hmm_creer_club', 
 export const plannedUmpires = (club) => rpc('hmm_prevus_arbitres', { p_club: club });
 export const claimPlanned = (club, key) => rpc('hmm_prendre', { p_club: club, p_key: key });
 export const releasePlanned = (club, key) => rpc('hmm_lacher', { p_club: club, p_key: key });
+export const removeFromPlanned = (club, key, user) => rpc('hmm_retirer_place', { p_club: club, p_key: key, p_user: user });
 export const invite = (club, key, label, date, match = null) => rpc('hmm_inviter', { p_club: club, p_key: key, p_label: label, p_date: date, ...(match ? { p_match: match } : {}) });
 export const inviteOff = (code) => rpc('hmm_invitation_desactiver', { p_code: code });
 export const inviteInfo = (code) => rpc('hmm_invitation', { p_code: code });
