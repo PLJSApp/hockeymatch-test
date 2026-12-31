@@ -396,6 +396,7 @@ export function createMatchFromDraft(d, now = Date.now()) {
     info: d.info || null,
     colors: d.colors || null,
     umpires: umpiresOf(d),
+    ...(d.umpiresAuto ? { umpiresAuto: d.umpiresAuto } : {}),
   };
   match.events.push(makeEvent(match, 'periodStart', {}, now));
   return match;

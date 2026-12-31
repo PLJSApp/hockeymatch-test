@@ -694,8 +694,10 @@ const UMPIRES_KEY = 'hmmt.umpires.v1';
 function umpireNames() { try { return JSON.parse(localStorage.getItem(UMPIRES_KEY)) || []; } catch { return []; } }
 // Nouveau match : Arbitre 1 reprend l'arbitre 1 du dernier match créé (en général soi-même)
 function freshDraft() {
+  loadClubs(); // pour avoir le nom du compte
   const d = M.newMatchDraft();
-  try { d.umpire1 = localStorage.getItem('hmmt.umpire.me') || ''; } catch { /* rien */ }
+  // Arbitre 1 : le nom du compte (30/12/2026), sinon le dernier nom tapé sur ce téléphone
+  try { d.umpire1 = clubState.name || localStorage.getItem('hmmt.umpire.me') || ''; } catch { d.umpire1 = clubState.name || ''; }
   return d;
 }
 function rememberUmpires(list) {
@@ -1454,6 +1456,11 @@ function loadClubs(force = false) {
   clubState.loadedFor = uid;
   Promise.all([Sync.myClubs(), Sync.myName(), Colors.loadClubColors()]).then(([mine, name]) => {
     clubState.mine = mine || []; clubState.name = name || '';
+    // Formulaire déjà ouvert avant que le nom du compte arrive : on le met dans Arbitre 1 s'il est vide
+    if (ui.draft && !ui.draft.editId && !ui.draft.umpire1 && clubState.name) {
+      ui.draft.umpire1 = clubState.name;
+      const f = document.querySelector('[data-field=umpire1]'); if (f && !f.value) f.value = clubState.name;
+    }
     if (['account', 'club', 'home', 'planned', 'teams', 'invite'].includes(ui.route.view)) render();
     pvPendingInvite();
   }).catch((e) => { clubState.mine = []; clubState.error = e.message; render(); });
@@ -1829,6 +1836,9 @@ function prefillDraft(it, link = null) {
   dr.info = { date: it.date, time: it.time, pool: it.pool, venue: it.venue, logoA: it.logoA, logoB: it.logoB, source: 'hockey.be', ...(link || {}) };
   dr.colors = null; // couleurs automatiques d'après les logos des clubs
   dr.touched = { A: false, B: false };
+  // Arbitre 2 : l'autre arbitre déjà noté sur ce match prévu (30/12/2026)
+  const other = (pv.umps[link?.planKey] || []).find((x) => !x.me);
+  if (other && !dr.umpire2) { dr.umpire2 = other.name; dr.umpiresAuto = [other.name]; }
   applyRoster('A');
   applyRoster('B');
   return ['A', 'B'].filter((k) => dr.rosterFrom?.[k]).length;
@@ -2250,7 +2260,7 @@ async function readNamesFile(f) {
 
 // Numéro de version affiché en bas de l'écran Compte.
 // À changer à chaque mise en ligne, en même temps que CACHE dans sw.js (même numéro).
-const APP_VERSION = 80;
+const APP_VERSION = 81;
 function versionLabel() {
   return `HockeyMatch Web · version ${APP_VERSION}`;
 }
@@ -2398,8 +2408,27 @@ function liveView(m) {
 }
 
 // Étape 3 : bandeau « À deux avec Marc D. » (rien quand l'arbitre est seul)
+// Quand l'autre arbitre rejoint, son nom va dans Arbitre 2 si la place est vide (30/12/2026).
+// Une seule fois par nom (umpiresAuto) : un nom effacé à la main ne revient pas.
+function duoFillUmpires(m) {
+  if (Sync.isGuestMatch(m.id)) return; // c'est le téléphone qui a créé le match qui s'en charge
+  const list = (m.umpires || []).filter(Boolean);
+  const auto = m.umpiresAuto || [];
+  const want = [clubState.name, ...Sync.duo.partners.map((p) => Sync.duoName(p.id) || p.name)];
+  const add = want.filter((n, i) => n && want.indexOf(n) === i && !list.includes(n) && !auto.includes(n)).slice(0, 2 - list.length);
+  if (!add.length) return;
+  setTimeout(() => {
+    const cur = (m.umpires || []).filter(Boolean);
+    const extra = add.filter((n) => !cur.includes(n)).slice(0, 2 - cur.length);
+    if (!extra.length) return;
+    m.umpires = [...cur, ...extra];
+    m.umpiresAuto = [...(m.umpiresAuto || []), ...extra];
+    commit(m);
+  }, 0);
+}
 function duoBar(m) {
   if (!Sync.isDuo(m) || Sync.duo.matchId !== m.id || !Sync.duo.partners.length) return '';
+  duoFillUmpires(m);
   const p = Sync.duo.partners[0];
   const name = Sync.duoName(p.id) || p.name || "l'autre arbitre";
   const on = Sync.duo.online.has(p.id) && Sync.state.online;
